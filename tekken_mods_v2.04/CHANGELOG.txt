@@ -39,6 +39,9 @@ v2.06 / plugin v2.26
   text, that Save from the builder writes exactly what a tap-built combo would, and that every button and
   direction has a distinct glyph. The older suites were updated for the row that moved: Save is now input
   row 5 and the stick shortcuts are back on tools rows 2 and 3.
+- FIXED (test): the legacy suite (test.c) still pinned "(v2.22)" and 0x222, so it died on its first check
+  of every release since v2.23. It now builds the expected banner from g_pluginVersion, so it keeps
+  testing the banner rather than the version number. It passes again, which makes ten host suites.
 - Build: plugin v2.26 (g_pluginVersion 0x00000226), installer VERSION 02.08 (TABX00011), PRX 175616 bytes,
   PKG 6619136 bytes. The installer's eboot.bin embeds the v2.26 PRX exactly once, and PkgTool.Core
   validates the package (28/28 checks OK).

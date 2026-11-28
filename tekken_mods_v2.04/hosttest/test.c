@@ -103,9 +103,17 @@ int main(){ setvbuf(stdout,0,_IONBF,0);
   assert(g_menu_enabled); assert(strstr(last_notify,"Tekken Combo + Mod Menu ON"));
   combo_suite();
   uint32_t b;
-  printf("M0) startup notice: v2.14, L3 + OPTIONS, no touchpad\n");
-  assert(strstr(all_notify,"Tekken Combo + Mod Menu ON (v2.22)")); assert(strstr(all_notify,"Menu: L3 + OPTIONS"));
-  assert(!strcasestr(all_notify,"touch")); assert(g_pluginVersion==0x222);
+  printf("M0) startup notice: version, L3 + OPTIONS, no touchpad\n");
+  /* The version is read from g_pluginVersion, not hard-coded: this check used to pin (v2.22) and broke
+     on every bump while telling nothing about the banner actually matching the version. */
+  {
+    char ver[32];
+    snprintf(ver, sizeof(ver), "Tekken Combo + Mod Menu ON (v%u.%02u)",
+             (unsigned)((g_pluginVersion >> 8) & 0xFFu), (unsigned)(g_pluginVersion & 0xFFu));
+    assert(strstr(all_notify, ver));
+    assert(strstr(all_notify, "Menu: L3 + OPTIONS"));
+  }
+  assert(!strcasestr(all_notify,"touch"));
   printf("M1) plain OPTIONS: passes to game, one-time hint says L3 + OPTIONS\n");
   frames(0,2); b=frame(OPT); assert(b==OPT); assert(strstr(last_notify,"L3 + OPTIONS")); assert(!strcasestr(last_notify,"touch")); frame(0);
   int n0=notify_count; frame(OPT); frame(0); assert(notify_count==n0);
