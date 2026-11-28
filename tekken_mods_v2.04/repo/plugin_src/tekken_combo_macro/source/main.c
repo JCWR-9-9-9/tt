@@ -98,7 +98,7 @@
 attr_public const char *g_pluginName = "tekken_combo_macro";
 attr_public const char *g_pluginDesc = "Combo macro, 10 slots (L3+R3 rec, R3 play, L3 mirror) + mod menu (L3 + OPTIONS) + timing edit / combo builder";
 attr_public const char *g_pluginAuth = "Tab; health cheat TLH";
-attr_public u32 g_pluginVersion = 0x00000224; // 2.24
+attr_public u32 g_pluginVersion = 0x00000225; // 2.25
 
 HOOK_INIT(scePadRead);
 HOOK_INIT(scePadReadState);
@@ -678,8 +678,14 @@ static void menu_announce(void) {
         else if (g_menu.page == PG_MAKE)
             snprintf(text, sizeof(text), "Build a combo: %d step%s\nUp/Down move | Left/Right change | X add | Triangle delete | O cancel (nothing saved)",
                      g_menu.mk_n, g_menu.mk_n == 1 ? "" : "s");
-        else if (g_menu.page == PG_NOTATE)
-            snprintf(text, sizeof(text), "Type a combo: d/f+2, 1+2, b+1~3\nUp/Down group | Left/Right character | Square add | Triangle delete | X save");
+        else if (g_menu.page == PG_NOTATE) {
+            static const char *rows[NT_ROWS] = {"Text", "Pick", "Plays", "Save", "Back"};
+            const int r = g_menu.sub >= 0 && g_menu.sub < NT_ROWS ? g_menu.sub : 0;
+            /* v2.25: which row the cursor is on, then how to act on it. Without the row name the
+               notification repeated the same line for every press and hid where the cursor was. */
+            snprintf(text, sizeof(text), "Type a combo: %s\n> %s\nSQ ADD  TRI DEL  L1/R1 GROUP  L/R PICK  X SAVE  O BACK",
+                     g_menu.nt_len ? g_menu.nt_buf : "(nothing typed yet)", rows[r]);
+        }
         else
             snprintf(text, sizeof(text), "Save combo to slot %d\n%s", g_menu.mk_slot + 1,
                      g_menu.mk_armed ? "X again = replace the slot's combo" : "Left/Right slot | X save | O back");
@@ -1050,13 +1056,13 @@ static void menu_view_page(OvMenuView *v) {
     } else if (g_menu.page == PG_NOTATE) {
         // v2.23 notation screen: the typed text first, then the character picker, then what the text will play
         // and the save row. The picker line shows every character of the group with the picked one in brackets.
-        static char nlb[8][72], nvb[8][48];
+        static char nlb[NT_ROWS][72], nvb[NT_ROWS][48];
         const char *msg = 0;
         char pick[48], pre[CE_MAKE_MAX * 8];
         int cnt;
-        snprintf(nlb[0], sizeof(nlb[0]), "%s", g_menu.nt_len ? g_menu.nt_buf : "(nothing typed yet)");
-        snprintf(nlb[1], sizeof(nlb[1]), "Group");
-        snprintf(nvb[1], sizeof(nvb[1]), "%s", NT_GROUP_NAME[g_menu.nt_grp]);
+        // Row order matches the enum: Text, Pick, Plays, Save, Back. The cursor (v->selected) walks them.
+        snprintf(nlb[NT_ROW_TEXT], sizeof(nlb[0]), "%s", g_menu.nt_len ? g_menu.nt_buf : "(nothing typed yet)");
+        snprintf(nlb[NT_ROW_PICK], sizeof(nlb[1]), "Pick");
         {
             size_t used = 0;
             const char *g = NT_GROUP_CHARS[g_menu.nt_grp];
@@ -1068,28 +1074,24 @@ static void menu_view_page(OvMenuView *v) {
                 pick[used++] = cur ? ']' : ' ';
                 pick[used] = 0;
             }
+            snprintf(nvb[NT_ROW_PICK], sizeof(nvb[1]), "%s  (%s)", pick, NT_GROUP_NAME[g_menu.nt_grp]);
         }
-        snprintf(nlb[2], sizeof(nlb[2]), "Pick");
-        snprintf(nvb[2], sizeof(nvb[2]), "%s", pick);
-        snprintf(nlb[3], sizeof(nlb[3]), "Square adds");
-        snprintf(nvb[3], sizeof(nvb[3]), "'%c'", NT_GROUP_CHARS[g_menu.nt_grp][g_menu.nt_idx]);
         cnt = note_preview(&g_menu, pre, sizeof(pre), &msg);
-        snprintf(nlb[4], sizeof(nlb[4]), "Plays");
-        snprintf(nvb[4], sizeof(nvb[4]), "%s", cnt > 0 ? pre : "-");
-        snprintf(nlb[5], sizeof(nlb[5]), cnt > 0 ? "Ready" : "Problem");
-        snprintf(nvb[5], sizeof(nvb[5]), "%s", cnt > 0 ? "X saves it" : (msg ? msg : "?"));
-        if (cnt > 0) snprintf(nvb[5] + strlen(nvb[5]), sizeof(nvb[5]) - strlen(nvb[5]), "  (%d press%s)", cnt, cnt == 1 ? "" : "es");
-        snprintf(nlb[6], sizeof(nlb[6]), "Save");  snprintf(nvb[6], sizeof(nvb[6]), cnt > 0 ? "X" : "type a combo");
-        snprintf(nlb[7], sizeof(nlb[7]), "Back");  nvb[7][0] = 0;
-        snprintf(title, sizeof(title), "TYPE A COMBO  %d/%d", g_menu.nt_len, (int)TKN_MAX_LEN);
+        snprintf(nlb[NT_ROW_PLAYS], sizeof(nlb[2]), "Plays");
+        snprintf(nvb[NT_ROW_PLAYS], sizeof(nvb[2]), "%s", cnt > 0 ? pre : (msg ? msg : "-"));
+        snprintf(nlb[NT_ROW_SAVE], sizeof(nlb[3]), "Save");
+        snprintf(nvb[NT_ROW_SAVE], sizeof(nvb[3]), cnt > 0 ? "X" : "type a combo");
+        snprintf(nlb[NT_ROW_BACK], sizeof(nlb[4]), "Back");  nvb[NT_ROW_BACK][0] = 0;
+        snprintf(title, sizeof(title), "TYPE A COMBO  %d/%d%s", g_menu.nt_len, (int)TKN_MAX_LEN,
+                 cnt > 0 ? "" : "  - fix it");
         v->title = title;
-        v->rows = 8;
-        v->selected = g_menu.sub < 8 ? g_menu.sub : 7;
-        v->plain_rows = 8;
-        for (int r = 0; r < 8; r++) { v->label[r] = nlb[r]; v->value[r] = nvb[r]; }
-        v->value_kind[4] = cnt > 0 ? 1 : 0;
-        v->value_kind[5] = cnt > 0 ? 1 : 2;
-        v->footer = "SQ ADD  TRI DEL  U/D GROUP  L/R PICK  X SAVE  O BACK";
+        v->rows = NT_ROWS;
+        v->selected = g_menu.sub >= 0 && g_menu.sub < NT_ROWS ? g_menu.sub : 0;
+        v->plain_rows = NT_ROWS;
+        for (int r = 0; r < NT_ROWS; r++) { v->label[r] = nlb[r]; v->value[r] = nvb[r]; }
+        v->value_kind[NT_ROW_PLAYS] = cnt > 0 ? 1 : 2;
+        v->value_kind[NT_ROW_SAVE] = cnt > 0 ? 1 : 0;
+        v->footer = "SQ ADD  TRI DEL  L1/R1 GROUP  L/R PICK  X SAVE  O BACK";
     } else {   // PG_MAKE_SLOT
         const int full = (g_menu.full_mask >> g_menu.mk_slot) & 1u;
         snprintf(title, sizeof(title), g_menu.mk_from_note ? "SAVE THE TYPED COMBO" : "SAVE COMBO TO A SLOT");
@@ -1706,7 +1708,7 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
     if (g_slot_count) snprintf(combo_line, sizeof(combo_line), " (combo slot %d loaded: %u frames)", g_menu.slot + 1, g_slot_count);
     else snprintf(combo_line, sizeof(combo_line), " (combo slot %d)", g_menu.slot + 1);
     if (g_menu_enabled)
-        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.24)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror", combo_line);
+        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.25)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror", combo_line);
     else
         Notify(TEX_ICON_SYSTEM, "Combo Macro ON%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)", combo_line);
     return 0;

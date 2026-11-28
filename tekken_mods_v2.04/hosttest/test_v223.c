@@ -82,7 +82,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   system("rm -rf /tmp/tkcm_test; mkdir -p /tmp/tkcm_test");
   fake_len=CAVE_OFF+0x1000; fake_mem=calloc(1,fake_len); memcpy(fake_mem+SITE_OFF,SITE_ORIG,7);
   CHK(plugin_load(0,0)==0); CHK(g_menu_enabled);
-  CHK(g_pluginVersion==0x224);
+  CHK(g_pluginVersion==0x225);
 
   printf("A) button numbers follow the pad bits\n");
   CHK(tkn_btn_bit('1')==(int)MB_SQUARE && tkn_btn_bit('2')==(int)MB_TRIANGLE);
@@ -193,13 +193,14 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     key23(MB_CROSS);                                        // open "Type a combo"
     CHK(g_menu.page == PG_NOTATE);
     CHK(g_menu.nt_len == 0 && g_menu.nt_buf[0] == 0);
-    // helper: move the picker to a character and press Square
+    // helper: move the picker to a character and press Square. v2.25: the group is switched with L1/R1,
+    // so Up/Down are free to move the cursor and no longer change the group.
     #define TYPE(ch) do {                                                     \
         int done = 0;                                                         \
         for (unsigned gg = 0; gg < NT_GROUPS && !done; gg++)                   \
           for (unsigned ii = 0; ii < NT_GROUP_LEN[gg]; ii++)                   \
             if (NT_GROUP_CHARS[gg][ii] == (ch)) {                              \
-              while ((unsigned)g_menu.nt_grp != gg) key23(MB_DOWN);            \
+              while ((unsigned)g_menu.nt_grp != gg) key23(MB_R1);             \
               while ((unsigned)g_menu.nt_idx != ii) key23(MB_RIGHT);           \
               key23(MB_SQUARE); done = 1; break; }                             \
         CHK(done);                                                             \
@@ -213,15 +214,16 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     TYPE('2'); CHK(!strcmp(g_menu.nt_buf, "d/f+2,1+2"));
     // the panel shows the result while typing
     { OvMenuView v; menu_view_fill(&v,"x");
-      CHK(v.rows == 8);
-      CHK(!strcmp(v.label[0], "d/f+2,1+2"));
-      CHK(!strcmp(v.label[5], "Ready"));
-      CHK(v.value_kind[5] == 1); }
+      CHK(v.rows == NT_ROWS);
+      CHK(!strcmp(v.label[NT_ROW_TEXT], "d/f+2,1+2"));
+      CHK(!strcmp(v.label[NT_ROW_PLAYS], "Plays"));
+      CHK(strstr(v.value[NT_ROW_PLAYS], "d/f+2") != 0);
+      CHK(v.value_kind[NT_ROW_PLAYS] == 1); }
     // a broken text shows the reason and offers no save
     g_menu.nt_len = 0; strcpy(g_menu.nt_buf, "d/u+1");
     { OvMenuView v; menu_view_fill(&v,"x");
-      CHK(!strcmp(v.label[5], "Problem"));
-      CHK(v.value_kind[5] == 2); }
+      CHK(v.value_kind[NT_ROW_PLAYS] == 2);
+      CHK(strcmp(v.value[NT_ROW_PLAYS], "-") != 0); }
     // X on a broken text stays on the page and says why
     const int old_notify = notify_count;
     key23(MB_CROSS);
@@ -282,7 +284,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     }
     // the text box stops at TKN_MAX_LEN characters
     g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
-    while ((unsigned)g_menu.nt_grp != 1u) key23(MB_DOWN);
+    while ((unsigned)g_menu.nt_grp != 1u) key23(MB_R1);
     while ((unsigned)g_menu.nt_idx != 0u) key23(MB_RIGHT);
     for (int i = 0; i < (int)TKN_MAX_LEN + 5; i++) key23(MB_SQUARE);
     CHK(g_menu.nt_len == (int)TKN_MAX_LEN);
@@ -317,27 +319,26 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     g_menu.open = 0; g_menu.page = PG_MAIN;
   }
 
-  printf("J) changing group keeps the picker inside the new group\n");
+  printf("J) the picker stays inside its group when the group changes\n");
   {
     // The groups are 7, 8 and 3 long, so an index picked in a longer group is out of range in a
-    // shorter one. Without a clamp the picker shows '\\0' and Square can append a NUL to the text.
+    // shorter one. Without a clamp the picker shows '\0' and Square can append a NUL to the text.
     static MenuPad mp;
     g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS; g_menu.sub = 2;
     key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
     g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
-    // stand on the last button, '8' (group 1, index 7), then step down to the 3-character group
-    while ((unsigned)g_menu.nt_grp != 1u) key23(MB_DOWN);
+    // stand on the last button, '8' (group 1, index 7), then switch to the 3-character group
+    while ((unsigned)g_menu.nt_grp != 1u) key23(MB_R1);
     while ((unsigned)g_menu.nt_idx != 7) key23(MB_RIGHT);
     CHK(NT_GROUP_CHARS[g_menu.nt_grp][g_menu.nt_idx] == '8');
-    key23(MB_DOWN);
+    key23(MB_R1);
     CHK(g_menu.nt_grp == 2 && g_menu.nt_idx == 2);          // clamped to '~', the last of 3
     CHK((unsigned)g_menu.nt_idx < NT_GROUP_LEN[g_menu.nt_grp]);
     CHK(NT_GROUP_CHARS[g_menu.nt_grp][g_menu.nt_idx] == '~');
     // what the picker line shows is never a stray NUL or out-of-bounds character
     {
       OvMenuView v; menu_view_fill(&v, "x");
-      CHK(v.value[2] != 0 && strlen(v.value[2]) > 0);
-      CHK(!memchr(v.value[2], 0, 1) == 1);
+      CHK(v.value[NT_ROW_PICK] != 0 && strlen(v.value[NT_ROW_PICK]) > 0);
     }
     // Square now appends '~', not a NUL byte
     key23(MB_SQUARE);
@@ -345,7 +346,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     // every group change leaves a usable index, walked in both directions
     g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
     for (int i = 0; i < 40; i++) {
-      key23(i & 1 ? MB_DOWN : MB_UP);
+      key23(i & 1 ? MB_R1 : MB_L1);
       CHK(g_menu.nt_grp >= 0 && (unsigned)g_menu.nt_grp < NT_GROUPS);
       CHK(g_menu.nt_idx >= 0 && (unsigned)g_menu.nt_idx < NT_GROUP_LEN[g_menu.nt_grp]);
     }
@@ -373,6 +374,45 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     g_menu.confirm = 0; g_menu.sub = 2;
     key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
     key23(MB_CIRCLE);
+    g_menu.open = 0; g_menu.page = PG_MAIN;
+  }
+
+  printf("L) the cursor on the notation screen walks every row, and X works from any of them\n");
+  {
+    // v2.25: before this the highlight was pinned to row 0 (nothing set m->sub on PG_NOTATE), so the
+    // lower rows could not be reached and the screen looked like a menu that ignored Up/Down.
+    static MenuPad mp;
+    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS; g_menu.sub = 2;
+    key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
+    CHK(g_menu.sub == 0);
+    // Down walks to the last row and stops there
+    for (int r = 1; r < NT_ROWS; r++) { key23(MB_DOWN); CHK(g_menu.sub == r); }
+    key23(MB_DOWN); CHK(g_menu.sub == NT_ROWS - 1);
+    // Up walks back to the first row and stops there
+    for (int r = NT_ROWS - 2; r >= 0; r--) { key23(MB_UP); CHK(g_menu.sub == r); }
+    key23(MB_UP); CHK(g_menu.sub == 0);
+    // the view follows the cursor, so the highlight is on the row the pad is on
+    key23(MB_DOWN); key23(MB_DOWN);
+    { OvMenuView v; menu_view_fill(&v, "x");
+      CHK(v.rows == NT_ROWS);
+      CHK(v.selected == g_menu.sub);
+      CHK(g_menu.sub == NT_ROW_PLAYS); }
+    // typing still works from a row that is not the Pick row: the action keys are not row-gated
+    g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
+    g_menu.sub = NT_ROW_TEXT;
+    while ((unsigned)g_menu.nt_grp != 0u) key23(MB_R1);
+    while (g_menu.nt_idx != 0) key23(MB_RIGHT);
+    key23(MB_SQUARE);
+    CHK(g_menu.nt_len == 1 && g_menu.nt_buf[0] == 'd');
+    // and Up/Down no longer steal the group switch: the group only moves on L1/R1
+    const int grp_before = g_menu.nt_grp;
+    key23(MB_DOWN); key23(MB_UP);
+    CHK(g_menu.nt_grp == grp_before);
+    // the Back row leaves without writing, exactly like Circle
+    g_menu.sub = NT_ROW_BACK;
+    key23(MB_CROSS);
+    CHK(g_menu.page == PG_TOOLS);
+    CHK(g_menu.nt_len == 0);
     g_menu.open = 0; g_menu.page = PG_MAIN;
   }
 

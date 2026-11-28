@@ -1,4 +1,28 @@
-TEKKEN MODS v2.05 - changelog (installer TABX00011 v02.06, plugin tekken_combo_macro v2.24)
+TEKKEN MODS v2.05 - changelog (installer TABX00011 v02.07, plugin tekken_combo_macro v2.25)
+
+v2.05 / plugin v2.25
+- FIXED: the "Type a combo" screen could not be navigated. Up/Down were wired to the character group, and
+  nothing on that page ever moved the row cursor, so the highlight sat on row 0 and the rows below it
+  (Plays, Save, Back) could not be reached at all. That is why X looked dead: on a valid combo it opened the
+  slot row correctly, but there was no visible way to get the screen into a state that said so, and on an
+  empty or broken combo it only raised a notification. The screen now behaves like every other menu.
+  - Up/Down move the cursor through five rows: Text, Pick, Plays, Save, Back.
+  - L1 / R1 switch the character group (letters, buttons, space + ~). This is the only change in control:
+    the group used to be on Up/Down, which is what left the cursor with nothing to do.
+  - Left / Right still pick a character in the group; Square adds it, Triangle deletes.
+  - X checks the combo and opens the slot row from ANY row, so saving no longer depends on where the
+    cursor happens to be. X on the Back row leaves without writing, the same as Circle.
+  - The Plays row now shows the parse error in place when the text is not valid, and the title adds
+    "- fix it" so a refused save explains itself on the panel instead of only in a notification.
+  - The screen went from 8 rows to 5, one row per thing you can do, instead of three rows restating the
+    picker ("Group", "Pick", "Square adds") that the pad already showed.
+- Host tests: test_v223.c grew from 332 to 351 checks. New group L proves the cursor walks all five rows in
+  both directions and stops at the ends, that the drawn highlight follows it, that typing works from a row
+  other than Pick, that Up/Down no longer steal the group switch, and that the Back row exits. On the old
+  code the suite does not merely fail, it hangs: Down never changes the group, so the type helper spins.
+  test_v219.c (2395 checks) still passes. Both run clean under ASan+UBSan.
+- Build: plugin v2.25 (g_pluginVersion 0x00000225), installer VERSION 02.07 (TABX00011), embeds v2.25 prx once.
+- Not tested on the PS4: everything in this release.
 
 v2.05 / plugin v2.24
 - FIXED: the notation character picker could step outside its group. The three groups have different

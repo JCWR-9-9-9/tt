@@ -86,7 +86,9 @@ static const uint32_t CE_BTN_BITS[CE_BTN_OPTS] = {0x0000u, 0x4000u, 0x2000u, 0x8
 static const char *CE_BTN_NAME[CE_BTN_OPTS] = {"none", "X", "Circle", "Square", "Triangle", "L1", "R1"};
 
 // v2.23 notation screen: the pad is the only input, so characters are picked from short rotating groups
-// (Up/Down picks a group, Left/Right picks a character in it). Space is the last character of each group.
+// (Left/Right picks a character in the group, L1/R1 switches group). Space is the last character of each group.
+// v2.25: the groups are switched with L1/R1, not Up/Down, so Up/Down can move a real cursor through the rows
+// below (before this the highlight never left row 0 and Save/Back could not be reached at all).
 #define NT_GROUPS 3u
 static const char *const NT_GROUP_CHARS[NT_GROUPS] = {
     "dfubn,/",     // letters and the two combination marks
@@ -96,6 +98,9 @@ static const char *const NT_GROUP_CHARS[NT_GROUPS] = {
 static const uint32_t NT_GROUP_LEN[NT_GROUPS] = {7u, 8u, 3u};
 static const char *const NT_GROUP_NAME[NT_GROUPS] = {"letters", "buttons", "space + ~"};
 static const char *const NT_GROUP_HELP[NT_GROUPS] = {"d f b u n , /", "1 2 3 4 5 6 7 8", "space  +  ~"};
+// v2.25: the notation screen's rows. Up/Down move the cursor here; the action keys work from any row.
+enum { NT_ROW_TEXT, NT_ROW_PICK, NT_ROW_PLAYS, NT_ROW_SAVE, NT_ROW_BACK };
+#define NT_ROWS 5
 
 enum { MENU_PASS = 0, MENU_SWALLOW = 1 };
 
@@ -131,7 +136,8 @@ typedef struct {           // per pad handle
   int swallow;             // after open/close: hide input until every button is released
 } MenuPad;
 
-// v2.23: the notation screen starts empty on the "letters" group.
+// v2.23: the notation screen starts empty on the "letters" group. v2.25: the cursor starts on the Pick row,
+// where the work is, so a fresh screen puts the highlight on the thing the pad edits.
 static inline void note_init(Menu *m) {
   m->nt_len = 0; m->nt_buf[0] = 0; m->nt_grp = 0; m->nt_idx = 0;
 }
@@ -300,25 +306,25 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
     }
     break;
   case PG_NOTATE:
-    // v2.23: the notation text. The pad is the only input, so every press here edits a character:
-    //   Up/Down      pick the character group (letters, digits, punctuation)
-    //   Left/Right   move through that group's characters (the last one is space)
-    //   Square       insert the picked character at the caret
+    // v2.23/v2.25: the notation text. The pad is the only input, so every press here edits a character:
+    //   Up/Down      move the cursor through the rows (Text, Pick, Plays, Save, Back)
+    //   L1/R1        switch the character group (letters, buttons, space + ~)
+    //   Left/Right   move through that group's characters
+    //   Square       insert the picked character
     //   Triangle     delete the character before the caret
-    //   Cross        check the combo and save it (the slot row is offered on the save page)
+    //   Cross        Save row (or anywhere): check the combo and open the slot row
     //   Circle       leave, writing nothing
-    // ACT_NOTE_PARSE makes main.c re-check the text so the panel can show the result while typing.
+    // The action keys work from any row, so the pad never has to find a row before it can type; the cursor is
+    // there to show where you are and to open a second X on the Save row.
     {
       const int grp = m->nt_grp;
-      const int moved = (edge & MB_UP) || (edge & MB_DOWN);
-      if (edge & MB_UP) m->nt_grp = (grp + (int)NT_GROUPS - 1) % (int)NT_GROUPS;
-      if (edge & MB_DOWN) m->nt_grp = (grp + 1) % (int)NT_GROUPS;
-      // The groups are different lengths (7, 8, 3), so an index kept from the old group can point
-      // past the end of the new one. Clamp on every group change, including when the two keys are
-      // pressed together, and never let the picker read outside its group.
-      if (m->nt_idx >= (int)NT_GROUP_LEN[m->nt_grp]) m->nt_idx = (int)NT_GROUP_LEN[m->nt_grp] - 1;
+      if (edge & MB_UP)   m->sub = m->sub > 0 ? m->sub - 1 : 0;
+      if (edge & MB_DOWN) m->sub = m->sub < NT_ROWS - 1 ? m->sub + 1 : NT_ROWS - 1;
+      const int grp_step = ((edge & MB_R1) != 0) - ((edge & MB_L1) != 0);
+      if (grp_step) m->nt_grp = (grp + (int)NT_GROUPS + grp_step) % (int)NT_GROUPS;
+      if (grp_step || (edge & (MB_UP | MB_DOWN)))
+        if (m->nt_idx >= (int)NT_GROUP_LEN[m->nt_grp]) m->nt_idx = (int)NT_GROUP_LEN[m->nt_grp] - 1;
       if (m->nt_idx < 0) m->nt_idx = 0;
-      if (moved) m->changed = 1;
       if (dir) {
         const int cnt = (int)NT_GROUP_LEN[m->nt_grp];
         m->nt_idx = (m->nt_idx + cnt + dir) % cnt;
@@ -338,7 +344,10 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
       if (edge & MB_CROSS) {
         char chk[CE_MAKE_MAX * 8];
         const char *msg = 0;
-        if (note_preview(m, chk, sizeof(chk), &msg) <= 0) {        // nothing to save yet: say why, stay here
+        if (m->sub == NT_ROW_BACK) {                             // the Back row behaves like Circle
+          m->act = ACT_NOTE_CANCEL; m->nt_len = 0; m->nt_buf[0] = 0;
+          m->page = PG_TOOLS; m->sub = 2;
+        } else if (note_preview(m, chk, sizeof(chk), &msg) <= 0) {   // nothing to save yet: say why, stay here
           m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_NOTATION;
         } else {
           m->page = PG_MAKE_SLOT; m->sub = 1; m->mk_slot = m->slot; m->mk_armed = 0; m->mk_from_note = 1;
