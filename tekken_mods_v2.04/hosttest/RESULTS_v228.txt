@@ -1,7 +1,7 @@
-TEKKEN MODS v2.08 (plugin v2.29, installer TABX00011 v02.10) - host test results
-Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
+TEKKEN MODS v2.08 (plugin v2.30, installer TABX00011 v02.11) - host test results
+Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 14) -DTK_HOST_TEST, run from hosttest/.
   test_v228.c       ALL v2.28 REMOTE API TESTS PASSED (196 checks) - the JSON layer and the dispatcher
-  test_v228_glue.c  ALL v2.28 GLUE TESTS PASSED (290 checks) - the dispatcher against the real plugin
+  test_v228_glue.c  ALL v2.28 GLUE TESTS PASSED (318 checks) - the dispatcher against the real plugin
   test_v223.c       ALL v2.23 TESTS PASSED (612 checks) - merged builder, pad shapes, v2.27 cursor/buttons/glyphs
   test_v219.c       ALL v2.19 TESTS PASSED (2395 checks) - regression after the builder merge
   test_v218.c       ALL v2.18 TESTS PASSED - builder rows and the render check follow the glyph rows
@@ -15,10 +15,39 @@ Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with 
 
 ASan + UBSan (-fsanitize=address,undefined): test_v228, test_v228_glue clean (no runtime errors, no leaks reported).
 Plugin built clean with the OpenOrbis clang (llvm-18) toolchain: no warnings.
-Installer PKG (TABX00011, APP_VER 02.10) rebuilt from that PRX: pkg_validate 28/28 [OK], zero failures.
-  prx_blob.h was regenerated first, and the claim is checked, not assumed: pkg_extract gives an eboot.bin
-  that contains the v2.29 PRX byte-exact and does not contain the v2.28 one (find(old) == -1), with
-  "v2.29" present and "v2.28" absent in the strings.
+Installer PKG (TABX00011, APP_VER 02.11) rebuilt from that PRX: builds clean, zero failures.
+  prx_blob.h was regenerated with tools/gen_prx_blob.py first, and the claim is checked, not assumed:
+  installer/eboot.bin contains the v2.30 PRX byte-exact and does not contain the v2.29 one
+  (find(old) == -1), with "v2.30" present and "v2.29" absent in the strings.
+
+What changed in v2.30 (the "console->app works, app->console does not" report):
+  Two real bugs, both in the phone path only, and both of the same shape: the console's own handler did
+  something the phone's handler did not, and the difference is invisible in the menu struct.
+
+  1  A phone speed change left the pacer on the old schedule. The menu clears g_pacer.active when the
+     speed row changes (main.c: `if (g_menu.speed_changed) g_pacer.active = 0`), so the next read starts
+     the new period immediately. rm_settings wrote g_menu.speed and stopped, so pace_step kept the
+     schedule it had cached and the new rate only took effect once the old one ran out - or not at all
+     for 100 % -> slower, which is the direction a user actually tests. Section O.
+  2  A phone speed change did not redraw the menu row. The overlay is cached by the fields it draws
+     (main.c g_ckey: sel, h0, h1, ovl, g_view_gen); speed is not in that key, and rm_settings did not
+     bump g_view_gen. The console therefore kept drawing the old speed while the phone showed the new
+     one, which is exactly what "the change did not apply" looks like. The menu's own handler bumps it
+     through menu_step, so the same edit on the console was visible and the phone's was not. Section N.
+
+  Checked and found already correct, so left alone (each now pinned by a test):
+  - The health write reaches the game, not just the struct: section H reads the cave bytes at CAVE_OFF
+    after a p:2 write and finds P1 untouched and P2 carrying the request. Section P repeats it through
+    three ordinary pad frames, because that is where main.c could have restored health or fallen back.
+  - slot_load() only bumps g_view_gen if the refreshed slot is the selected one, and rm_save sets
+    g_menu.slot before calling slot_info_refresh - so a phone save loads the combo it just wrote.
+    Section Q pins that order: move the assignment after the refresh and the load goes to the wrong
+    slot, silently.
+  - A phone save still reaches disk through an ordinary pad frame (section M, unchanged).
+
+  No companion APK release: nothing in the app was wrong. It already sends "speed" and already names the
+  player in "p"; both bugs were in the plugin's handler for those requests, so v2.28 of the app talks to
+  v2.30 of the plugin and works. The installer is rebuilt only because it carries the PRX inside it.
 
 What changed in v2.29 (the "the app changes nothing" report):
   One real bug, and one hole in the tests that let the report stand.
@@ -73,6 +102,12 @@ What changed in v2.28 (test_v228.c and test_v228_glue.c):
      would retime a 0.50 s gap silently.
   K  Replies describe the state after the action, not the snapshot taken at load.
   L  Unload closes the listener before anything it can reach is freed.
+  N  A phone speed change redraws the row it changed (g_view_gen bump; the overlay cache does not key
+     on speed, and the menu's own handler bumps it through menu_step).
+  O  A phone speed change restarts the pacer, as the menu's own change does (g_pacer.active = 0).
+  P  A phone health write survives the pad frames that follow it, and the cave bytes still hold it.
+  Q  A phone save selects its slot and loads it: g_slot_count matches the slot the reply named, and a
+     longer combo proves the load happened rather than an unchanged-length coincidence.
 
 Seven bugs this pass found and fixed, none of which a compile would have caught:
   - The notation came back one token PER FRAME ("d/f+2,d/f+2,d/f+2,1,1,1,...") because the reader walked

@@ -1,4 +1,23 @@
-TEKKEN MODS v2.08 - changelog (installer TABX00011 v02.09, plugin tekken_combo_macro v2.28)
+TEKKEN MODS v2.08 - changelog (installer TABX00011 v02.11, plugin tekken_combo_macro v2.30)
+
+v2.30 / plugin v2.30 (installer one patch up, to 02.11, to tell the builds apart)
+- FIXED: a speed change sent from the phone did not take effect on the console, which is the reported
+  "the app changes nothing". Two independent causes, both in the phone handler only:
+  1. The pacer was left on the old schedule. The console's own speed row clears g_pacer.active so the new
+     period is read on the next frame; rm_settings wrote g_menu.speed and stopped, so the old schedule ran
+     to the end first - and never looked changed at all for a slowdown, which is the direction a user
+     tries. It now clears g_pacer.active the same way the menu does.
+  2. The menu row was not redrawn. The overlay is cached by the fields it draws (sel, h0, h1, ovl,
+     g_view_gen) and speed is not one of them, so only bumping g_view_gen makes the row change; the menu
+     path bumps it and the phone path did not, so the console kept drawing the old speed while the phone
+     showed the new one. rm_settings now bumps it.
+- Checked and found already correct, each now pinned by a test so a later edit cannot quietly undo it:
+  the health write lands on the named player and survives the pad frames that follow it; a phone save
+  selects its slot before refreshing, so it loads the combo it just wrote; a phone save reaches disk
+  through an ordinary frame. See hosttest section H/P/Q and M.
+- No companion APK release. Nothing in the app was wrong: it already sends "speed" and already names the
+  player in "p". Build 2.28 of the app works with v2.30 of the plugin. The installer is rebuilt only
+  because it carries the PRX inside it.
 
 v2.08 / plugin v2.28
 - ADDED: a remote API, so a phone on the same Wi-Fi can drive the plugin. It is one JSON object per line

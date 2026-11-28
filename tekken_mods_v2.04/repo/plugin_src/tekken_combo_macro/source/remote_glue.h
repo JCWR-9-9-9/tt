@@ -191,6 +191,9 @@ static const char *rm_settings(void *ctx, RjObj *req, char *changed, size_t chn)
         // deliberately not saved: the console starts every launch at 100 %, and a phone that silently
         // changed that would make the console and the phone disagree about what R3 does
         g_menu.speed = v;
+        g_pacer.active = 0;   // same restart the menu's own speed change does (main.c: menu_filter), so the
+                              // phone cannot be a frame behind the console on the new schedule
+        g_view_gen++;         // the row is drawn from g_menu.speed, which the overlay cache does not key on
         snprintf(changed + strlen(changed), chn - strlen(changed), "%sspeed", changed[0] ? "," : "");
     }
     if (rj_int(req, "ovl", &v)) {

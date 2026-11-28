@@ -145,7 +145,7 @@ int main(){ setvbuf(stdout,0,_IONBF,0);
   CHECK(g_slot_count==18 && g_slot_len[0]==18 && g_slot_presses[0]==6);
   for(int i=1;i<SLOT_COUNT-1;i++) CHECK(g_slot_len[i]==0);
   CHECK(g_slot_len[SLOT_COUNT-1]==150);   // v2.16: slot 10 holds the fixed combo (seeded at plugin load)
-  CHECK(strstr(last_notify,"Tekken Combo + Mod Menu ON (v2.29) (combo slot 1 loaded: 18 frames)"));
+  CHECK(strstr(last_notify,"Tekken Combo + Mod Menu ON (v2.30) (combo slot 1 loaded: 18 frames)"));
   expect_play(R3,LEGACY,18,0); expect_play(L3,LEGACY,18,1);
   CHECK(file_same(DIR "/slot1.bin","/tmp/tkcm_legacy_copy.bin")); CHECK(!file_exists(DIR "/combo_slot.cfg"));
   CHECK(g_menu.speed==SPEED_100 && g_host_sleeps==0);

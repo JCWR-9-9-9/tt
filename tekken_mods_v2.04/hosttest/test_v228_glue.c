@@ -60,7 +60,7 @@ int main(void) { setvbuf(stdout, 0, _IONBF, 0);
   CHK(g_menu_enabled);
 
   printf("A) the API table is filled at load and matches the menu it describes\n");
-  CHK(g_world.plugin_ver == 0x229);   // the fixes below shipped as 2.29
+  CHK(g_world.plugin_ver == 0x230);   // the fixes below shipped as 2.30
   CHK(g_world.speed_count == SPEED_CHOICES);
   CHK(g_world.ovl_count == OVL_CHOICES);
   CHK(g_world.gap_def == (int)CE_GAP_CS_DEF);
@@ -283,6 +283,13 @@ int main(void) { setvbuf(stdout, 0, _IONBF, 0);
     CHK(has2(ask2("\"cmd\":\"health\",\"on\":true,\"dmg\":60,\"p\":2"), "\"ok\":true"));
     CHK(g_menu.health[HEALTH_P2] == HEALTH_DMG60);   // p:2 wrote player 2
     CHK(g_menu.health[HEALTH_P1] == HEALTH_DMG80);   // ...and left player 1 where it was
+    // The menu struct is not the game: the cave is. Every check above would still pass if health_apply
+    // wrote nothing, so read the bytes the game will actually execute. Only the two player flags are
+    // written; cave+2 onwards is the cave's own code (health_bytes.h: CAVE_DMG starts 00 00 eb 08 ...).
+    CHK(g_cave_installed && g_cave_kind == CAVE_KIND_DMG);
+    CHK(fake_mem[CAVE_OFF + 0] == HEALTH_DMG80);     // P1 keeps the value p:2 did not touch
+    CHK(fake_mem[CAVE_OFF + 1] == HEALTH_DMG60);     // P2 carries what the phone asked for
+    CHK(fake_mem[CAVE_OFF + 2] == CAVE_DMG[2]);      // the code after the flags is not clobbered
   }
 
   printf("I) slots lists the real files, in the order the console shows\n");
@@ -394,7 +401,77 @@ int main(void) { setvbuf(stdout, 0, _IONBF, 0);
     real_btn = 0;
   }
 
+  printf("N) a phone setting redraws the menu it changed\n");
+  {
+    // The on-screen menu is cached by the fields it draws (main.c: g_ckey holds sel, h0, h1, ovl and
+    // g_view_gen). Health and overlay are in that key, and a slot change goes through slot_load which
+    // bumps g_view_gen, so those three already redraw. Speed is in neither place: rm_settings wrote
+    // g_menu.speed and stopped, exactly as if the row had been edited and nobody told the renderer.
+    // So the console kept drawing the old speed while the phone showed the new one - the same change
+    // made on the console bumps g_view_gen through menu_step, which is why only the phone looked broken.
+    CHK(plugin_load(0, 0) == 0);
+    g_menu.open = 1;
+    g_menu.selected = ITEM_SPEED;
+    g_menu.speed = SPEED_100;
+    const uint32_t gen_before = g_view_gen;
+    CHK(has2(ask2("\"cmd\":\"settings\",\"speed\":4"), "\"changed\":\"speed\""));
+    CHK(g_menu.speed == SPEED_25);
+    CHK(g_view_gen != gen_before);          // the drawn row must be rebuilt
+  }
+
+  printf("O) a phone speed change restarts the pacer, like the same change on the console\n");
+  {
+    // The menu path clears g_pacer.active when speed changes (main.c: menu_filter) so the new period
+    // takes effect from the next read. pace_step would also notice the new period on its own, but only
+    // after the old schedule has run out - the phone must not wait a frame longer than the console does.
+    g_pacer.active = 1;
+    g_pacer.next = 1;
+    CHK(has2(ask2("\"cmd\":\"settings\",\"speed\":4"), "\"changed\":\"speed\""));
+    CHK(g_menu.speed == SPEED_25);
+    CHK(g_pacer.active == 0);
+  }
+
+  printf("P) the phone's health write survives the pad frames that follow it\n");
+  {
+    // The user's report: set damage on the phone, and the console behaves as if nothing happened. The
+    // menu struct and the cave bytes can both be right at the moment of the write and still be lost on
+    // the next pad sample, because that is where main.c restores health or falls back to the TLH cave.
+    CHK(plugin_load(0, 0) == 0);
+    g_menu.selected = ITEM_SLOT;            // the cursor is NOT on a health row
+    g_menu.health[HEALTH_P1] = g_menu.health[HEALTH_P2] = HEALTH_NORMAL;
+    CHK(has2(ask2("\"cmd\":\"health\",\"on\":true,\"dmg\":120,\"p\":1"), "\"ok\":true"));
+    CHK(g_menu.health[HEALTH_P1] == HEALTH_DMG120);
+    for (int f = 0; f < 3; f++) {           // ordinary game frames, no buttons pressed
+      real_btn = 0;
+      ts += 16667;
+      scePadReadState_hook(0, &(OrbisPadData){0});
+    }
+    CHK(g_menu.health[HEALTH_P1] == HEALTH_DMG120);   // not restored by the frame
+    CHK(g_menu.health[HEALTH_P2] == HEALTH_NORMAL);
+    CHK(fake_mem[CAVE_OFF + 0] == HEALTH_DMG120);     // and the game still has it
+    CHK(fake_mem[CAVE_OFF + 1] == HEALTH_NORMAL);
+  }
+
+  printf("Q) a phone save selects its slot AND loads it, so the next play is the combo just saved\n");
+  {
+    // slot_write() only writes the file; the played combo lives in g_slot and is filled by slot_load(),
+    // which slot_info_refresh calls when the slot it refreshed is the selected one. This pins that
+    // ordering: move g_menu.slot before the refresh and the load goes to the wrong slot, silently.
+    CHK(plugin_load(0, 0) == 0);
+    CHK(has2(ask2("\"cmd\":\"save\",\"n\":2,\"notation\":\"1\""), "\"ok\":true"));
+    CHK(g_menu.slot == 1);
+    CHK(g_slot_count == (int)g_slot_len[1]);      // memory holds slot 2, exactly its length
+    const int len2 = g_slot_count;
+    CHK(has2(ask2("\"cmd\":\"save\",\"n\":3,\"notation\":\"2+3~4,1+2,3\" "), "\"ok\":true"));
+    CHK(g_menu.slot == 2);
+    CHK(g_slot_count == (int)g_slot_len[2]);
+    CHK(g_slot_count != len2);                    // a longer combo, so "same slot" cannot pass by accident
+    CHK(has2(ask2("\"cmd\":\"play\",\"n\":3"), "\"ok\":true"));
+    CHK(g_state == ST_PLAYING);
+    ask2("\"cmd\":\"stop\"");
+  }
+
   printf("ALL v2.28 GLUE TESTS PASSED (%d checks: API table, phone save == console save, refused saves,\n"
-         "settings plumbing, play/record ownership, health mapping, slot listing, live state)\n", n_chk28g);
+         "settings plumbing, play/record ownership, health mapping, slot listing, live state, redraw)\n", n_chk28g);
   return 0;
 }

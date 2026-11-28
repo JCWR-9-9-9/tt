@@ -99,7 +99,7 @@
 attr_public const char *g_pluginName = "tekken_combo_macro";
 attr_public const char *g_pluginDesc = "Combo macro, 10 slots (L3+R3 rec, R3 play, L3 mirror) + mod menu (L3 + OPTIONS) + timing edit / combo builder";
 attr_public const char *g_pluginAuth = "Tab; health cheat TLH";
-attr_public u32 g_pluginVersion = 0x00000229; // 2.29
+attr_public u32 g_pluginVersion = 0x00000230; // 2.30
 
 HOOK_INIT(scePadRead);
 HOOK_INIT(scePadReadState);
@@ -1690,9 +1690,9 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
     char net_line[96];
     remote_notice(net_line, sizeof(net_line), g_remote_ok);
     if (g_menu_enabled)
-        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.29)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror%s", combo_line, net_line);
+        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.30)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror%s", combo_line, net_line);
     else
-        Notify(TEX_ICON_SYSTEM, "Combo Macro ON (v2.29)%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)%s", combo_line, net_line);
+        Notify(TEX_ICON_SYSTEM, "Combo Macro ON (v2.30)%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)%s", combo_line, net_line);
     return 0;
 }
 
