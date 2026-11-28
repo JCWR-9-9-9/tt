@@ -1,0 +1,158 @@
+# AGENTS.md — General Engineering Playbook (PS4 Homebrew, GoldHEN Plugins & Android)
+
+A practical, flexible field guide distilled from real builds on **PlayStation 4 (FW 12.00 + GoldHEN)** and **Android 14**.
+Use this as working experience to build faster and cleaner across any new app, plugin, installer, or companion tool — not as rigid red tape. Adapt freely to whatever the current project needs.
+
+---
+
+## Target Hardware & General Approach
+- **Console:** PS4 Pro (`CUH-7216B`), FW `12.00`, GoldHEN, 1080p HDMI TV.
+- **Phone:** Android 14 (`arm64-v8a`).
+- **Graphics stack:** Use whatever works best for the project. `libSceVideoOut` software framebuffers, standard OpenOrbis libraries, and open-source stacks (SDL, Skia, Mesa, FreeType) are the easiest starting points, but Sony system modules such as Piglet and Shacc `.sprx` are allowed when the project needs GPU rendering. They can be loaded from the console's own system files at runtime or bundled with the project if needed.
+- **Clean & safe defaults:**
+  - Network access is allowed when a project needs it (browser, downloads, updates, companion tools). Never write to PS4 firmware, registry, or `/system`.
+  - Sony files (`sce_module/*.prx`, `right.sprx`, Piglet/Shacc, Sony SDK libs) may be committed to git repos and included in source archives when the build needs them (for example, so GitHub Actions can build without extra setup).
+- **Practical communication:**
+  - Be straightforward and concise. Always separate what compiled / passed host tests (`BUILD VERIFIED`) from what still needs a quick test on real PS4 hardware (`NOT TESTED ON PS4`).
+  - Take hardware symptom descriptions literally ("stuck on launch image but moves behind it", "TV silent while wave animates") — they almost always name the exact mechanism.
+  - For Arabic UI inside apps, use clean Modern Standard Arabic (فصحى) alongside English labels where helpful.
+
+---
+
+## 1. Environment & Container Build Habits
+
+### Toolchain Discovery
+Check what paths exist in the current workspace instead of hardcoding blindly (`echo "$OO_PS4_TOOLCHAIN"`, `/home/openhands/ps4/PS4TC`, `/tmp/ps4/OpenOrbis/PS4Toolchain`, etc.):
+```sh
+export OO_PS4_TOOLCHAIN=/path/to/OpenOrbis/PS4Toolchain
+export GOLDHEN_SDK=/path/to/GoldHEN_Plugins_SDK
+export PATH="$OO_PS4_TOOLCHAIN/bin/linux:$PATH"
+export LD_LIBRARY_PATH=/home/openhands/libssl11/usr/lib/x86_64-linux-gnu   # if needed for .NET
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+```
+- `PkgTool.Core` is a .NET binary and fails without `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` (and `libssl1.1` on newer Linux distros).
+
+### Keeping Container Builds Fast & Healthy
+- When cross-compiling large C/C++ dependencies, compile with **`-O2 -g0`** (no giant debug info), strip installed `.a` archives (`llvm-strip --strip-debug`), and delete temporary build folders right after installing to your `sysroot/`.
+- Cap parallel C++ compilation (e.g., `-j2`) on huge trees (browsers, FFmpeg, Mesa) so the container doesn't OOM.
+- After Android Gradle builds, stop lingering daemons (`pkill -f GradleDaemon`) to reclaim RAM.
+- **Static PS4 executables cannot `dlopen` dynamic `.so` plugins:** if a library relies on runtime plugin modules (such as TLS backends or media decoders), build those modules statically, link them into `eboot.bin`, register them explicitly at startup, and bundle needed runtime files (like `cacert.pem`) under `/app0/assets/`.
+- **Sharing builds from cloud containers:** serve from `/tmp/dl` (`python3 -m http.server 12000 --bind 0.0.0.0`) on the routed `work-1-...` URL (`work-2` is not routed). Always confirm the downloaded file's `sha256sum` matches your local build.
+
+---
+
+## 2. Building PS4 Native Homebrew Apps (`.pkg`)
+
+### Hardware Traps Already Solved
+
+1. **Title ID & Content ID (`0x80990055` install failure)**
+   - `TITLE_ID` must be strictly **4 uppercase letters + 5 digits** (e.g., `HOME00001`). A 5-letter + 4-digit ID builds and passes `pkg_validate`, then fails at PS4 install with `0x80990055`.
+   - `CONTENT_ID` must be exactly 36 characters: `IV0000-<TITLE_ID>_00-<16 chars>` (avoid repeating the Title ID in the 16-char tail).
+   - Adding a quick `Makefile` validation check catches typos at build time.
+
+2. **Hide the Launch Splash Screen (Essential)**
+   - Without hiding the splash screen, the launcher image stays frozen on top while your app runs alive underneath (pressing PS briefly reveals it).
+   - Call right after VideoOut init and before drawing the first frame (`#include <orbis/Sysmodule.h>`, `-lSceSysmodule`):
+     ```cpp
+     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
+     sceSystemServiceHideSplashScreen();
+     ```
+
+3. **HDMI / TV Audio (`libSceAudioOut`) — Verified on FW 12.00**
+   - Open the **MAIN** port (`0`) with **`ORBIS_USER_SERVICE_USER_ID_SYSTEM` (`0xFF`)** — not the logged-in user ID from `sceUserServiceGetInitialUser()`:
+     ```c
+     sceUserServiceInitialize(NULL);
+     sceAudioOutInit();
+     int32_t handle = sceAudioOutOpen(
+         ORBIS_USER_SERVICE_USER_ID_SYSTEM,      // 0xFF
+         ORBIS_AUDIO_OUT_PORT_TYPE_MAIN,         // 0 = HDMI / TV
+         0, 256, 48000,
+         ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO // 1
+     );
+     ```
+   - Never silently fall back to port `2` (`VOICE` / headset) — it ticks at 48 kHz with completely silent TV output.
+   - Use aligned double buffers and the proven drain-then-submit pattern:
+     `sceAudioOutOutput(handle, NULL); sceAudioOutOutput(handle, buf);`.
+
+4. **VideoOut, Memory, Fonts, Arabic & Input**
+   - **VideoOut:** 1920x1080 double-buffered, `sceVideoOutSetBufferAttribute(&attr, 0x80000000, 1, 0, w, h, w)` (last argument is pitch in pixels). Render into `buffers[current]`, then submit `current`.
+   - **Heap:** Declare global `size_t sceLibcHeapSize = ...;` (exact symbol name) whenever allocating large buffers or assets.
+   - **FreeType (`CE-34878-0` on startup):** Call `sceSysmoduleLoadModule(ORBIS_SYSMODULE_FREETYPE_OL)` before `FT_Init_FreeType`, check its return code, and verify font files under `/app0/...` with `access()`.
+   - **Arabic text:** PS4 homebrew has no built-in Arabic shaping. Either pre-render Arabic UI strings into white-alpha PNG sprites at build time (e.g., Pillow with `raqm` + `direction="rtl"`), or link FreeType + HarfBuzz + an Arabic TTF font.
+   - **Controllers:** Use `scePadGetHandle` + `GetControllerInformation` with a multi-handle fallback; stick axes are `0..255` (`128` center); keep the render loop running even if no controller is connected; only update the lightbar when the color actually changes.
+   - **Writable storage:** Never assume `/app0` is writable; probe `/data` (writable under GoldHEN) then `/temp0`.
+   - **Fast hardware debugging:** When bringing up a new app or hunting a crash, log checkpoints with `fflush()` to `/data/<app>/<app>.log` before and after each init stage. If something fails early, compare headers/calls against a working OpenOrbis sample (`samples/hello_world`, `samples/audio-wav`) built with the same toolchain.
+
+5. **Clean Rebuilds & Packaging**
+   - `make` frequently misses `param.sfo` and `pkg.gp4` changes. Before a release build or after changing IDs/versions/`sce_sys/`:
+     ```sh
+     rm -f *.pkg pkg.gp4 eboot.bin sce_sys/param.sfo && rm -rf build
+     ```
+   - Note: `SYSTEM_VER = 0`, `CATEGORY = gd`, `APP_TYPE = 1`, and `ATTRIBUTE = 0` (or `2`) are standard OpenOrbis defaults, not defects.
+
+---
+
+## 3. Building GoldHEN Plugins (`.prx`) & Installer Apps
+
+### Packaging & Exports (Verified on FW 12.00)
+- **Fake-signed SELF required:** Every loadable `.prx` and `eboot.bin` must start with SELF magic **`4f153d1d`**. Feeding a raw ELF/oelf (`7f454c46`, type `0xfe18`) to the PS4 kernel fails with **`0x80020008` (`ENOEXEC`)**.
+- **Exact `create-fself` recipe** (use a cwd-relative `-in` path so builds stay reproducible, and always ship `--lib`, never `-out`):
+  ```sh
+  create-fself -in=plugin.elf -out=plugin.oelf --lib=plugin.prx --paid 0x3800000000000011
+  ```
+- **Exports:** Include `module_start`, `module_stop`, `plugin_load`, `plugin_unload`, plus `g_pluginName`, `g_pluginDesc`, `g_pluginAuth`, `g_pluginVersion`.
+- **Link flags (verified working):** `-lSceLibcInternal -lGoldHEN_Hook -lkernel -lSceSysmodule -lScePad -lSceSysUtil`.
+
+### Reliable Plugin Patterns
+- **Idempotent initialization:** Guard `plugin_load()` with a `static int g_loaded` flag so a reload never double-hooks or leaks memory.
+- **Threads & timing:** If launching a background thread from `plugin_load()`, copy `argc`/`argv` into static storage first (caller pointers may expire right after return). Use `scePthreadAttrSetdetachstate` (lowercase `d`), thread signature `void *(*)(void *)`, and `sceKernelGetProcessTime()` for monotonic microsecond timing.
+- **Check load calls & decode errors:** Always check return codes from `sys_dynlib_load_prx` / `sceKernelLoadStartModule`. For `0x8002xxxx` errors, the low byte is POSIX `errno` (`0x02` = `ENOENT`, `0x08` = `ENOEXEC` unwrapped SELF). When logging a module load failure, print file size, first 8 magic bytes, ELF header fields, and the decoded errno name.
+- **Hooking controller input cleanly:**
+  - Never call `scePadInit()` inside a game plugin — the game owns the pad. Hook `scePadRead` and `scePadReadState` via GoldHEN `HOOK32` (or poll with `scePadGetHandle` + `scePadReadState`).
+  - Lock hooks to **Player 1** so additional controllers pass through completely untouched.
+  - Strip custom trigger buttons from `d->buttons` before returning to the game so the game never reacts to mod triggers.
+  - For macro/action playback: ignore repeated trigger presses/holds while playback is running and suppress release-retrigger until a fresh press after playback finishes, while allowing normal gameplay buttons to cancel playback cleanly.
+  - Account for buffered multi-sample `scePadRead` calls when pacing frame-accurate input; allow `0.00` gap between different buttons and keep at least one blank frame (`~0.07 s`) between repeated presses of the same button.
+- **Game memory & overlays:** Memory scanning, live probing, and offset searching are allowed (memory scanners and cheat tools are valid projects). Practical tips: a bad probe can freeze the PS4, so log each step with `fflush()` before running it and start with small read-only ranges. Tying game-specific offsets to a `build_id` is recommended so a different game version doesn't misbehave, but it is optional.
+- **Embedded-PRX Installer App Pattern:**
+  - A great way to ship any GoldHEN plugin is a lightweight PS4 `.pkg` installer whose `eboot.bin` embeds the compiled `.prx` as a C byte array (`prx_blob.h` generated by a small Python script).
+  - On launch, the installer writes the `.prx` to `/data/GoldHEN/plugins/`, cleanly updates `/data/GoldHEN/plugins.ini` under the target `[CUSAxxxxx]` section without touching other sections, displays a PS4 system notification (`sceSysUtilSendSystemNotificationWithText`), and exits.
+  - Always regenerate the embedded header right after rebuilding the `.prx`, and verify the extracted `eboot.bin` contains the exact `.prx` bytes once.
+- **Fast host unit tests:** Keep platform-independent logic (state machines, INI/config parsers, macro engines, input logic) compilable on Linux (`#ifdef HOST_TEST`) and run with `-fsanitize=address,undefined` before cross-compiling for PS4.
+
+---
+
+## 4. Building Android Companion & Utility Apps (`.apk`)
+
+- **Target:** Android 14 (`arm64-v8a`), modern AndroidX / Material UI, clean **Arabic (فصحى) + English** strings.
+- **Scoped storage:** Use Android's Storage Access Framework (`ACTION_OPEN_DOCUMENT`, `ACTION_CREATE_DOCUMENT`, `DocumentFile`) rather than fragile legacy `/sdcard` paths so picking, creating, and exporting files works reliably on Android 14.
+- **PS4 LAN integration:** Connect cleanly over local Wi-Fi to GoldHEN services (FTP on port `2121`, BinLoader on `9090`, or local HTTP/UDP for companion tools/controllers) with explicit timeouts and clear UI error messages.
+- **Signing & packaging:** Build cleanly with Gradle, align & sign release APKs (`zipalign` + `apksigner`), verify with `apksigner verify`, and confirm zip integrity before sharing.
+
+---
+
+## 5. Fast Sanity Checks Before Sharing Deliverables
+
+Quick checks that catch almost every packaging mistake in seconds (use `od` or Python if `xxd` is not installed):
+
+```sh
+# 1. Magic bytes: PKG = 7f 43 4e 54 | PRX & eboot.bin = 4f 15 3d 1d
+od -An -tx1 -N4 <file>
+
+# 2. Validate PKG digests & signatures (expect all [OK], zero failures)
+PkgTool.Core pkg_validate <file>.pkg
+
+# 3. Inspect PARAM_SFO (stored in the PKG header, not inside uroot/)
+PkgTool.Core pkg_extractentry <file>.pkg 9 /tmp/param.sfo
+PkgTool.Core sfo_listentries /tmp/param.sfo   # verify TITLE_ID, APP_VER, VERSION, CONTENT_ID
+
+# 4. Extract eboot.bin (strings on a raw .pkg finds nothing due to compressed PFS)
+PkgTool.Core pkg_extract <file>.pkg /tmp/pkg_out
+# Verify version strings in /tmp/pkg_out/uroot/eboot.bin
+# If installer embeds a .prx, confirm exact .prx bytes appear ONCE and match sha256sum
+
+# 5. Integrity & clean source check
+sha256sum <file>
+# For .zip / .apk: verify zipfile.testzip() is clean
+# For source zips: confirm no stray compiled binaries (Sony files are fine if the build needs them)
+```
