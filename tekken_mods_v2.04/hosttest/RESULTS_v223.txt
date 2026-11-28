@@ -1,35 +1,50 @@
-TEKKEN MODS v2.05 (plugin v2.25, installer TABX00011 v02.07) - host test results
+TEKKEN MODS v2.06 (plugin v2.26, installer TABX00011 v02.08) - host test results
 Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
-  test_v223.c       ALL v2.23 TESTS PASSED (351 checks)
-  test_v219.c       ALL v2.19 TESTS PASSED (2395 checks) - regression after the notation screen rebuild
+  test_v223.c       ALL v2.23 TESTS PASSED (389 checks) - rewritten for the merged builder + pad shapes
+  test_v219.c       ALL v2.19 TESTS PASSED (2395 checks) - regression after the builder merge
+  test_v218.c       ALL v2.18 TESTS PASSED - builder rows and the render check follow the glyph rows
+  test_v217.c       ALL v2.17 TESTS PASSED - Save moved to input row 5
+  test_v213.c       ALL v2.13 TESTS PASSED (315 checks)
+  test_v214.c       ALL v2.14 TESTS PASSED (1438 checks)
+  test_v216.c       ALL v2.16 TESTS PASSED
+  test_v220.c       ALL v2.20 TESTS PASSED (278 checks)
+  test_v221.c       ALL v2.21 TESTS PASSED (350 checks)
 ASan + UBSan (-fsanitize=address,undefined): test_v223, test_v219 clean (no runtime errors, no leaks reported).
-New in v2.23 (test_v223.c):
+Plugin and installer built clean with the OpenOrbis clang (llvm-18) toolchain: no warnings.
+
+What changed in v2.26 (test_v223.c, rewritten):
+  G  the notation box is a mode of Build a combo, not a page. Entering the builder starts on the tapping
+     side (mk_mode == MK_MODE_TAP). Walking to the Type row and pressing X opens the box; the text and the
+     picker are two rows reached with Up/Down. Typing "d/f+2,1+2" fills the same mk[] the tapping side
+     fills (two presses, with the same bits), and the panel draws the box on top of that same list.
+     Triangle deletes a character. While the text is half a press ("d/f+2,1+") the row turns red and the
+     step list keeps the last combo that parsed - a half-typed press must not blank the steps under it.
+     X on a good text closes the box and keeps the steps; Save from the builder then opens the one slot
+     page and the file decodes to exactly what ce_make_build makes from the same presses (24 frames).
+     Circle inside the box drops the box and the text but leaves the builder.
+  H  limits: 40 presses fit and 41 are refused; the text box stops at TKN_MAX_LEN (in box mode)
+  I  Combo tools is five rows again (Type a combo folded into Build a combo); row 1 opens the builder on
+     the tapping side, and the build screen still makes the same steps from the same presses
+  J  the picker stays inside its group when the group changes (row 1 of the box is still the Pick line)
+  K  the Combo tools notification names every row: Edit timing, Build a combo, Right stick L/R,
+     Right stick U/D, Back - and row 1 opens the builder
+  L  the pad shapes: every glyph draws something, the four face buttons are four different shapes, and
+     notation turns into shapes ("d/f+2,1+2" is 5 glyphs plus the ','). ce_step_glyphs draws a step from
+     its bits (direction first, then buttons, no names), and a diagonal is ONE glyph: this caught the
+     merge comparing a glyph byte against a signed char, which left both arrows plus the diagonal drawn.
+     The box's two rows are reached with Up/Down only (L1/R1 still own the group), typing works from the
+     text row, and the box shows the shapes of what was typed.
+
+Still covered from v2.23 (the parser itself did not change):
   A  button numbering 1..8 -> Square, Triangle, Cross, Circle, L2, R2, L1, R1; 0 and 9 are not buttons
   B  directions n f b u d and all eight spellings of each diagonal (d/f, df, f/d, fd, button-first)
-  C  '+' puts several buttons on one frame (1+2, 2+1, 1+2+3, b+1+2, 7+8) - the build screen could only do one
+  C  '+' puts several buttons on one frame (1+2, 2+1, 1+2+3, b+1+2, 7+8)
   D  ',' keeps the default gap, '~' is back to back; a walk step and a bare 'n' step
-  E  every refused input names itself: empty, bad character, opposite directions (d/u, f/b), direction twice,
-     missing '+' between buttons (12), 'n' mixed with a button, leading/doubled separator, dangling '+'
+  E  every refused input names itself: empty, bad character, opposite directions (d/u, f/b), direction
+     twice, missing '+' between buttons (12), 'n' mixed with a button, leading/doubled separator,
+     dangling '+'
   E2 a trailing ',' or '~' is accepted and just ends the combo ('~' still sets that press's gap)
-  F  tkn_format -> tkn_parse -> same bits for every expressible press (this caught TKN_BTN_MASK dropping L2/R2)
-  G  typing on the pad: character groups, add/delete, live preview (parse result in the Plays row),
-     X on a broken text stays put and notifies, X on a good text opens the slot page, saving writes slot 7
-  H  limits: 40 presses fit and 41 are refused; the text box stops at TKN_MAX_LEN
-  I  the older screens still work after "Type a combo" took row 2 (Edit timing, Build a combo, Back)
-Added in the v2.24 fix:
-  J  the character picker stays inside its group. The groups are 7, 8 and 3 long, so an index carried
-     over from a longer group used to point past the end of a shorter one: standing on '8' and switching
-     to the 3-character group left the picker on index 7 of 3, the panel showed nothing and Square then
-     appended a NUL to the combo text. Checked on every group change, walked both directions.
-  K  the Combo tools notification names every row. It still listed the pre-v2.23 order, so row 2
-     announced "Right stick L/R" while the screen showed "Type a combo".
-Added in the v2.25 fix (on the v2.24 code this group hangs, not fails):
-  L  the notation screen's cursor walks all five rows (Text, Pick, Plays, Save, Back). Down reaches the
-     last row and stops, Up comes back to the first and stops, and the drawn highlight follows the cursor.
-     Before this nothing set the row on that page, so the highlight was pinned to row 0 and Plays, Save
-     and Back could not be reached - the screen looked like a menu that ignored Up/Down. Also checked:
-     typing works from a row other than Pick (the action keys are not row-gated), Up/Down no longer steal
-     the character-group switch (that moved to L1/R1), and X on the Back row leaves without writing.
-Kept from the previous releases: the notation path builds byte-identical steps to the build screen from the
-same presses and writes the same slot format (MACRO_VER 1), so combos saved before v2.05 are unaffected.
+  F  tkn_format -> tkn_parse -> same bits for every expressible press
+The notation parser, the slot format (MACRO_VER 1) and the file layout did not change in v2.26, so combos
+saved by any earlier version load unchanged.
 Not tested on the PS4: everything in this release.

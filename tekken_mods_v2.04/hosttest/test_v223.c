@@ -82,7 +82,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   system("rm -rf /tmp/tkcm_test; mkdir -p /tmp/tkcm_test");
   fake_len=CAVE_OFF+0x1000; fake_mem=calloc(1,fake_len); memcpy(fake_mem+SITE_OFF,SITE_ORIG,7);
   CHK(plugin_load(0,0)==0); CHK(g_menu_enabled);
-  CHK(g_pluginVersion==0x225);
+  CHK(g_pluginVersion==0x226);
 
   printf("A) button numbers follow the pad bits\n");
   CHK(tkn_btn_bit('1')==(int)MB_SQUARE && tkn_btn_bit('2')==(int)MB_TRIANGLE);
@@ -186,15 +186,22 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     { char t[16]; tkn_format(t,sizeof(t),0); CHK(!strcmp(t,"n")); }
   }
 
-  printf("G) the notation screen: type with the pad and save to a slot\n");
+  printf("G) the builder types too: the notation box is a mode of Build a combo\n");
   {
     static MenuPad mp; static MkPress mk[CE_MAKE_MAX]; int e = -1;
-    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS; g_menu.sub = 2;
-    key23(MB_CROSS);                                        // open "Type a combo"
-    CHK(g_menu.page == PG_NOTATE);
+    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS; g_menu.sub = 1;
+    key23(MB_CROSS);                                        // open "Build a combo"
+    CHK(g_menu.page == PG_MAKE);                            // v2.26: one builder, not two screens
+    CHK(g_menu.mk_mode == MK_MODE_TAP);
+    CHK(g_menu.mk_n == 0);
+    // walk to the Type row and open the box
+    while (g_menu.sub < g_menu.mk_n + MK_IN_TYPE) key23(MB_DOWN);
+    CHK(g_menu.sub == g_menu.mk_n + MK_IN_TYPE);
+    key23(MB_CROSS);
+    CHK(g_menu.mk_mode == MK_MODE_TYPE);
     CHK(g_menu.nt_len == 0 && g_menu.nt_buf[0] == 0);
-    // helper: move the picker to a character and press Square. v2.25: the group is switched with L1/R1,
-    // so Up/Down are free to move the cursor and no longer change the group.
+    // helper: move the picker to a character and press Square. The group is switched with L1/R1,
+    // so Left/Right pick inside the group and Up/Down move the box's own cursor.
     #define TYPE(ch) do {                                                     \
         int done = 0;                                                         \
         for (unsigned gg = 0; gg < NT_GROUPS && !done; gg++)                   \
@@ -209,41 +216,48 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     TYPE('1'); TYPE('+'); TYPE('2');
     CHK(!strcmp(g_menu.nt_buf, "d/f+2,1+2"));
     CHK(g_menu.nt_len == 9);
-    // Triangle deletes the last character
-    key23(MB_TRIANGLE); CHK(g_menu.nt_len == 8); CHK(!strcmp(g_menu.nt_buf, "d/f+2,1+"));
+    // the typed combo is the step list, not a preview of one: two presses, the same ones the maker adds
+    CHK(g_menu.mk_n == 2);
+    CHK(g_menu.mk[0].buttons == (MB_DOWN|MB_RIGHT|MB_TRIANGLE));
+    CHK(g_menu.mk[1].buttons == (MB_SQUARE|MB_TRIANGLE));
+    // the panel draws the box on top of that same list
+    { OvMenuView v; menu_view_fill(&v,"x");
+      CHK(v.rows == CE_MAKE_ROWS);
+      CHK(!strcmp(v.label[0], "Type"));
+      CHK(!strcmp(v.label[1], "Pick"));
+      CHK(strlen(v.value[0]) == 7);                       // the typed text, in pad shapes
+      CHK((unsigned char)v.value[0][0] == (unsigned char)TK_GCH(TK_G_DR));
+      CHK(v.selected == 0);                               // the box's cursor starts on the text
+      key23(MB_DOWN); CHK(g_menu.mk_note_row == 1);
+      menu_view_fill(&v,"x"); CHK(v.selected == 1);
+      key23(MB_UP); CHK(g_menu.mk_note_row == 0); }
+    // Triangle deletes the last character. "d/f+2,1+" is half a press, so the text turns red but the
+    // list keeps the last combo that parsed: a half-typed press must not blank the steps under the box.
+    key23(MB_TRIANGLE); CHK(g_menu.nt_len == 8);
+    CHK(!strcmp(g_menu.nt_buf, "d/f+2,1+"));
+    CHK(g_menu.nt_err == 1);
+    CHK(g_menu.mk_n == 2);                                // the last good list is still there
+    { OvMenuView v; menu_view_fill(&v,"x"); CHK(v.value_kind[0] == 2); }   // and the text row is red
     TYPE('2'); CHK(!strcmp(g_menu.nt_buf, "d/f+2,1+2"));
-    // the panel shows the result while typing
-    { OvMenuView v; menu_view_fill(&v,"x");
-      CHK(v.rows == NT_ROWS);
-      CHK(!strcmp(v.label[NT_ROW_TEXT], "d/f+2,1+2"));
-      CHK(!strcmp(v.label[NT_ROW_PLAYS], "Plays"));
-      CHK(strstr(v.value[NT_ROW_PLAYS], "d/f+2") != 0);
-      CHK(v.value_kind[NT_ROW_PLAYS] == 1); }
-    // a broken text shows the reason and offers no save
-    g_menu.nt_len = 0; strcpy(g_menu.nt_buf, "d/u+1");
-    { OvMenuView v; menu_view_fill(&v,"x");
-      CHK(v.value_kind[NT_ROW_PLAYS] == 2);
-      CHK(strcmp(v.value[NT_ROW_PLAYS], "-") != 0); }
-    // X on a broken text stays on the page and says why
-    const int old_notify = notify_count;
+    CHK(g_menu.nt_err == 0);
+    CHK(g_menu.mk_n == 2);
+    // X closes the box and keeps the steps
     key23(MB_CROSS);
-    CHK(g_menu.page == PG_NOTATE);
-    CHK(notify_count > old_notify);
-    // fix it, then X opens the slot page and saves through the notation path
-    g_menu.nt_len = 0; strcpy(g_menu.nt_buf, "d/f+2,1+2,~");   // still broken: trailing ~
-    g_menu.nt_len = (int)strlen(g_menu.nt_buf);
-    key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
-    g_menu.nt_len = 0; strcpy(g_menu.nt_buf, "d/f+2,1+2"); g_menu.nt_len = 9;
+    CHK(g_menu.page == PG_MAKE);
+    CHK(g_menu.mk_mode == MK_MODE_TAP);
+    CHK(g_menu.mk_n == 2);
+    // Save from the builder opens the one slot page and writes the typed steps
+    g_menu.sub = g_menu.mk_n + MK_IN_SAVE;
     key23(MB_CROSS);
     CHK(g_menu.page == PG_MAKE_SLOT);
-    CHK(g_menu.mk_from_note == 1);
     g_menu.mk_slot = 6;                                  // slot 7
-    CHK(g_menu.sub == 1);                                // the cursor lands on the Save row
-    key23(MB_CROSS);                                     // save
+    CHK(g_menu.sub == 0);                                // the cursor starts on the Slot row
+    key23(MB_DOWN); CHK(g_menu.sub == 1);                // then Save
+    key23(MB_CROSS);
     CHK(g_menu.page == PG_TOOLS);
     CHK(g_slot_len[6] > 0);
     CHK(g_menu.slot == 6);
-    // the file on disk holds the same steps the build screen would make
+    // the file on disk holds the same steps the build screen would make from the same presses
     {
       static MacroStep a[MAX_STEPS], b[MAX_STEPS];
       MkPress m2[CE_MAKE_MAX]; int e2 = -1;
@@ -255,15 +269,15 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
       CHK(!memcmp(a, b, na * sizeof(MacroStep)));
       CHK(na == 24);                                     // two 0.20 s presses: 12 frames each
     }
-    // O leaves without writing
-    key23(MB_CROSS);                                     // opens the page again (empty? it keeps the text)
-    if (g_menu.page == PG_NOTATE) {
-      const uint32_t before = g_slot_len[6];
-      key23(MB_CIRCLE);
-      CHK(g_menu.page == PG_TOOLS);
-      CHK(g_slot_len[6] == before);
-      CHK(g_menu.nt_len == 0);
-    }
+    // O inside the box drops the box but not the builder
+    key23(MB_CROSS);                                     // reopen Build a combo
+    CHK(g_menu.page == PG_MAKE);
+    g_menu.sub = g_menu.mk_n + MK_IN_TYPE;
+    key23(MB_CROSS); CHK(g_menu.mk_mode == MK_MODE_TYPE);
+    key23(MB_CIRCLE);
+    CHK(g_menu.page == PG_MAKE);                         // still the builder
+    CHK(g_menu.mk_mode == MK_MODE_TAP);
+    CHK(g_menu.nt_len == 0 && g_menu.nt_buf[0] == 0);
     #undef TYPE
     g_menu.open = 0; g_menu.page = PG_MAIN;
   }
@@ -271,7 +285,8 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   printf("H) the screen refuses to grow past the maker's limit\n");
   {
     static MenuPad mp;
-    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_NOTATE; g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
+    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_MAKE; g_menu.mk_mode = MK_MODE_TYPE;
+    g_menu.nt_len = 0; g_menu.nt_buf[0] = 0; g_menu.mk_n = 0;
     // 40 presses fit, 41 do not
     {
       char big[256]; int o = 0;
@@ -295,15 +310,13 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   {
     static MenuPad mp;
     g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS; g_menu.sub = 0;
-    CHK(TOOLS_ROWS == 6);
-    // row 0 opens the timing editor, row 1 the build screen, row 2 the notation screen
+    CHK(TOOLS_ROWS == 5);                     // v2.26: "Type a combo" folded into "Build a combo"
+    // row 0 opens the timing editor, row 1 the build screen (which now also types)
     key23(MB_CROSS); CHK(g_menu.page == PG_EDIT);
     key23(MB_CIRCLE); CHK(g_menu.page == PG_TOOLS);
     key23(MB_DOWN); CHK(g_menu.sub == 1);
     key23(MB_CROSS); CHK(g_menu.page == PG_MAKE);
-    key23(MB_CIRCLE); CHK(g_menu.page == PG_TOOLS);
-    key23(MB_DOWN); CHK(g_menu.sub == 2);
-    key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
+    CHK(g_menu.mk_mode == MK_MODE_TAP);       // it opens on the tapping side, as before
     key23(MB_CIRCLE); CHK(g_menu.page == PG_TOOLS);
     // the build screen still makes the same steps from the same presses
     {
@@ -324,8 +337,8 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     // The groups are 7, 8 and 3 long, so an index picked in a longer group is out of range in a
     // shorter one. Without a clamp the picker shows '\0' and Square can append a NUL to the text.
     static MenuPad mp;
-    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS; g_menu.sub = 2;
-    key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
+    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_MAKE; g_menu.mk_mode = MK_MODE_TYPE;
+    g_menu.sub = MK_IN_TYPE; g_menu.mk_n = 0;
     g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
     // stand on the last button, '8' (group 1, index 7), then switch to the 3-character group
     while ((unsigned)g_menu.nt_grp != 1u) key23(MB_R1);
@@ -338,7 +351,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     // what the picker line shows is never a stray NUL or out-of-bounds character
     {
       OvMenuView v; menu_view_fill(&v, "x");
-      CHK(v.value[NT_ROW_PICK] != 0 && strlen(v.value[NT_ROW_PICK]) > 0);
+      CHK(v.value[1] != 0 && strlen(v.value[1]) > 0);        // row 1 = the Pick line
     }
     // Square now appends '~', not a NUL byte
     key23(MB_SQUARE);
@@ -358,9 +371,9 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   {
     // The notification was left listing the pre-v2.23 order, so row 2 said "Right stick L/R".
     static MenuPad mp;
-    static const char *want[6] = {"Edit timing", "Build a combo", "Type a combo",
+    static const char *want[5] = {"Edit timing", "Build a combo",
                                   "Right stick L/R", "Right stick U/D", "Back"};
-    CHK(TOOLS_ROWS == 6);
+    CHK(TOOLS_ROWS == 5);
     g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS;
     for (int r = 0; r < (int)TOOLS_ROWS; r++) {
       g_menu.sub = r;
@@ -370,50 +383,82 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
       CHK(last_notify[0] != 0);
       CHK(strstr(last_notify, want[r]) != 0);
     }
-    // and the row that opens the notation screen still opens it
-    g_menu.confirm = 0; g_menu.sub = 2;
-    key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
+    // and the row that opens the builder still opens it
+    g_menu.confirm = 0; g_menu.sub = 1;
+    key23(MB_CROSS); CHK(g_menu.page == PG_MAKE);
     key23(MB_CIRCLE);
     g_menu.open = 0; g_menu.page = PG_MAIN;
   }
 
-  printf("L) the cursor on the notation screen walks every row, and X works from any of them\n");
+  printf("L) the buttons are drawn as shapes, and the box's cursor walks its two rows\n");
   {
-    // v2.25: before this the highlight was pinned to row 0 (nothing set m->sub on PG_NOTATE), so the
-    // lower rows could not be reached and the screen looked like a menu that ignored Up/Down.
     static MenuPad mp;
-    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_TOOLS; g_menu.sub = 2;
-    key23(MB_CROSS); CHK(g_menu.page == PG_NOTATE);
-    CHK(g_menu.sub == 0);
-    // Down walks to the last row and stops there
-    for (int r = 1; r < NT_ROWS; r++) { key23(MB_DOWN); CHK(g_menu.sub == r); }
-    key23(MB_DOWN); CHK(g_menu.sub == NT_ROWS - 1);
-    // Up walks back to the first row and stops there
-    for (int r = NT_ROWS - 2; r >= 0; r--) { key23(MB_UP); CHK(g_menu.sub == r); }
-    key23(MB_UP); CHK(g_menu.sub == 0);
-    // the view follows the cursor, so the highlight is on the row the pad is on
-    key23(MB_DOWN); key23(MB_DOWN);
+    // Every button and direction has a glyph, and each one draws something.
+    for (int g = 0; g < TK_G_COUNT; g++) {
+      int lit = 0;
+      for (int r = 0; r < 8; r++) if (ov_glyph[g][r]) lit++;
+      CHK(lit > 0);
+    }
+    // The four face buttons are four different shapes, so a row can be read at a glance.
+    CHK(ov_glyph[TK_G_SQUARE][2] != ov_glyph[TK_G_TRIANGLE][2]);
+    CHK(ov_glyph[TK_G_TRIANGLE][2] != ov_glyph[TK_G_CROSS][2]);
+    CHK(ov_glyph[TK_G_CROSS][2] != ov_glyph[TK_G_CIRCLE][2]);
+    // Notation turns into shapes: "d/f+2,1+2" is 5 glyphs plus the ',', not a word.
+    {
+      char out[64];
+      tk_g_text(out, sizeof(out), "d/f+2,1+2");
+      CHK(strlen(out) == 7);
+      CHK((unsigned char)out[0] == (unsigned char)TK_GCH(TK_G_DR));   // the diagonal is one glyph
+      CHK((unsigned char)out[1] == '+');
+      CHK((unsigned char)out[2] == (unsigned char)TK_GCH(TK_G_TRIANGLE));
+      CHK((unsigned char)out[3] == ',');
+      CHK((unsigned char)out[4] == (unsigned char)TK_GCH(TK_G_SQUARE));
+      CHK((unsigned char)out[5] == '+');
+      CHK((unsigned char)out[6] == (unsigned char)TK_GCH(TK_G_TRIANGLE));
+      CHK(out[7] == 0);
+    }
+    // A step renders from its bits: direction + button, in that order, no names.
+    {
+      char st[24];
+      ce_step_glyphs(st, sizeof(st), MB_DOWN | MB_RIGHT | MB_TRIANGLE);
+      CHK(strlen(st) == 2);
+      CHK((unsigned char)st[0] == (unsigned char)TK_GCH(TK_G_DR));
+      CHK((unsigned char)st[1] == (unsigned char)TK_GCH(TK_G_TRIANGLE));
+      ce_step_glyphs(st, sizeof(st), MB_SQUARE | MB_TRIANGLE);      // 1+2 on one frame
+      CHK(strlen(st) == 2);
+      CHK((unsigned char)st[0] == (unsigned char)TK_GCH(TK_G_SQUARE));
+      ce_step_glyphs(st, sizeof(st), 0);                            // the empty step is the dot
+      CHK(strlen(st) == 1 && (unsigned char)st[0] == (unsigned char)TK_GCH(TK_G_NEUTRAL));
+    }
+    // The builder's Direction/Button rows show shapes too, and the step rows follow the list.
+    g_menu.open = 1; g_menu.owner = 1; g_menu.page = PG_MAKE; g_menu.mk_mode = MK_MODE_TAP;
+    g_menu.mk_n = 1; g_menu.mk[0].buttons = MB_UP | MB_RIGHT | MB_CIRCLE; g_menu.mk[0].cs = CE_GAP_CS_DEF;
+    g_menu.mk_dir = 8; g_menu.mk_btn = 3;                             // Up+Left, Square
     { OvMenuView v; menu_view_fill(&v, "x");
-      CHK(v.rows == NT_ROWS);
-      CHK(v.selected == g_menu.sub);
-      CHK(g_menu.sub == NT_ROW_PLAYS); }
-    // typing still works from a row that is not the Pick row: the action keys are not row-gated
-    g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
-    g_menu.sub = NT_ROW_TEXT;
+      CHK(strstr(v.label[0], "1") != 0);
+      CHK((unsigned char)v.label[0][3] == (unsigned char)TK_GCH(TK_G_UR));   // " 1 " then the glyph
+      CHK((unsigned char)v.value[CE_MAKE_VIS + MK_IN_DIR][0] == (unsigned char)TK_GCH(TK_G_UL));
+      CHK((unsigned char)v.value[CE_MAKE_VIS + MK_IN_BTN][0] == (unsigned char)TK_GCH(TK_G_SQUARE));
+    }
+    // The box's two rows are reached with Up/Down and nothing else steals the group switch.
+    g_menu.page = PG_MAKE; g_menu.mk_mode = MK_MODE_TYPE; g_menu.mk_note_row = 0;
+    g_menu.nt_len = 0; g_menu.nt_buf[0] = 0; g_menu.nt_grp = 0; g_menu.nt_idx = 0;
+    key23(MB_DOWN); CHK(g_menu.mk_note_row == 1);
+    key23(MB_DOWN); CHK(g_menu.mk_note_row == 1);                     // stops at the picker
+    key23(MB_UP);   CHK(g_menu.mk_note_row == 0);
+    key23(MB_UP);   CHK(g_menu.mk_note_row == 0);
+    const int grp_before = g_menu.nt_grp;
+    key23(MB_DOWN); key23(MB_UP);
+    CHK(g_menu.nt_grp == grp_before);                                 // only L1/R1 switch the group
+    // typing works from the text row too: the action keys are not row-gated
     while ((unsigned)g_menu.nt_grp != 0u) key23(MB_R1);
     while (g_menu.nt_idx != 0) key23(MB_RIGHT);
     key23(MB_SQUARE);
     CHK(g_menu.nt_len == 1 && g_menu.nt_buf[0] == 'd');
-    // and Up/Down no longer steal the group switch: the group only moves on L1/R1
-    const int grp_before = g_menu.nt_grp;
-    key23(MB_DOWN); key23(MB_UP);
-    CHK(g_menu.nt_grp == grp_before);
-    // the Back row leaves without writing, exactly like Circle
-    g_menu.sub = NT_ROW_BACK;
-    key23(MB_CROSS);
-    CHK(g_menu.page == PG_TOOLS);
-    CHK(g_menu.nt_len == 0);
-    g_menu.open = 0; g_menu.page = PG_MAIN;
+    // and what the box shows is the shapes of what was typed
+    { OvMenuView v; menu_view_fill(&v, "x");
+      CHK((unsigned char)v.value[0][0] == (unsigned char)TK_GCH(TK_G_DOWN)); }
+    g_menu.open = 0; g_menu.page = PG_MAIN; g_menu.mk_mode = MK_MODE_TAP;
   }
 
   printf("ALL v2.23 TESTS PASSED (%d checks: notation grammar, every error, format round-trip, pad typing, live preview, save path, build screen parity, limits, older screens)\n", n_chk23);

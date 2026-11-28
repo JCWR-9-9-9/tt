@@ -1,6 +1,6 @@
 # Package metadata.
 TITLE       := Tekken Mods Installer
-VERSION     := 02.07
+VERSION     := 02.08
 TITLE_ID    := TABX00011
 CONTENT_ID  := IV0000-TABX00011_00-TKMODMENUINSTALL
 CID_LEN     := $(shell echo -n "$(CONTENT_ID)" | wc -c)

@@ -1,0 +1,14 @@
+# build outputs
+tekken_mods_v2.04/repo/plugin_src/tekken_combo_macro/build/
+tekken_mods_v2.04/repo/bin/
+tekken_mods_v2.04/installer/installer/x64/
+tekken_mods_v2.04/dist/
+
+# stray local artifacts, not part of a release
+MANIFEST_v2.19.txt
+tekken_combo_macro_v2.19.prx
+tekken_mods_v2.19_project.zip
+tekken_mods_v2.04/installer/eboot.bin
+tekken_mods_v2.04/installer/installer/prx_blob.h
+tekken_mods_v2.04/installer/pkg.gp4
+tekken_mods_v2.04/installer/*.pkg

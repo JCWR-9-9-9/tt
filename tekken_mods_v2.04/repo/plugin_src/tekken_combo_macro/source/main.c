@@ -86,6 +86,7 @@
 #include <Patcher.h>
 #include <orbis/Pad.h>
 #include "menu_logic.h"
+#include "tk_glyphs.h"       // v2.26: pad shapes, so rows draw buttons instead of "Square"/"X"
 #include "health_bytes.h"
 #include "pace_logic.h"
 #ifndef TK_HOST_TEST
@@ -98,7 +99,7 @@
 attr_public const char *g_pluginName = "tekken_combo_macro";
 attr_public const char *g_pluginDesc = "Combo macro, 10 slots (L3+R3 rec, R3 play, L3 mirror) + mod menu (L3 + OPTIONS) + timing edit / combo builder";
 attr_public const char *g_pluginAuth = "Tab; health cheat TLH";
-attr_public u32 g_pluginVersion = 0x00000225; // 2.25
+attr_public u32 g_pluginVersion = 0x00000226; // 2.26
 
 HOOK_INIT(scePadRead);
 HOOK_INIT(scePadReadState);
@@ -670,21 +671,18 @@ static void menu_announce(void) {
         if (g_menu.page == PG_TOOLS)
             snprintf(text, sizeof(text), "Tekken Mod Menu > Combo tools\n> %s\nUp/Down select | Left/Right slot | X open | O back",
                      g_menu.sub == 0 ? "Edit timing" : g_menu.sub == 1 ? "Build a combo"
-                     : g_menu.sub == 2 ? "Type a combo" : g_menu.sub == 3 ? "Right stick L/R"
-                     : g_menu.sub == 4 ? "Right stick U/D" : "Back");
+                     : g_menu.sub == 2 ? "Right stick L/R" : g_menu.sub == 3 ? "Right stick U/D" : "Back");
         else if (g_menu.page == PG_EDIT)
             snprintf(text, sizeof(text), "Edit timing, slot %d: press %d of %d\nLeft/Right 1 frame (1/60 s) | L1/R1 6 | X save | O cancel",
                      g_ed_slot + 1, g_menu.ed_cur + 1, g_ed_P);
-        else if (g_menu.page == PG_MAKE)
-            snprintf(text, sizeof(text), "Build a combo: %d step%s\nUp/Down move | Left/Right change | X add | Triangle delete | O cancel (nothing saved)",
-                     g_menu.mk_n, g_menu.mk_n == 1 ? "" : "s");
-        else if (g_menu.page == PG_NOTATE) {
-            static const char *rows[NT_ROWS] = {"Text", "Pick", "Plays", "Save", "Back"};
-            const int r = g_menu.sub >= 0 && g_menu.sub < NT_ROWS ? g_menu.sub : 0;
-            /* v2.25: which row the cursor is on, then how to act on it. Without the row name the
-               notification repeated the same line for every press and hid where the cursor was. */
-            snprintf(text, sizeof(text), "Type a combo: %s\n> %s\nSQ ADD  TRI DEL  L1/R1 GROUP  L/R PICK  X SAVE  O BACK",
-                     g_menu.nt_len ? g_menu.nt_buf : "(nothing typed yet)", rows[r]);
+        else if (g_menu.page == PG_MAKE) {
+            // v2.26: one builder, two ways in. The Type box says which keys it owns so the pad never guesses.
+            if (g_menu.mk_mode == MK_MODE_TYPE)
+                snprintf(text, sizeof(text), "Build a combo > typing %d/%d\nSquare add | Triangle delete | L1/R1 group | Left/Right pick | X done | O drop",
+                         g_menu.nt_len, (int)TKN_MAX_LEN);
+            else
+                snprintf(text, sizeof(text), "Build a combo: %d step%s\nUp/Down move | Left/Right change | X add | Triangle delete | O cancel (nothing saved)",
+                         g_menu.mk_n, g_menu.mk_n == 1 ? "" : "s");
         }
         else
             snprintf(text, sizeof(text), "Save combo to slot %d\n%s", g_menu.mk_slot + 1,
@@ -922,38 +920,6 @@ static void mk_save(int slot) {
     g_menu.mk_n = 0;
     g_menu.page = PG_TOOLS; g_menu.sub = 1;
 }
-// v2.23: X on the notation screen. Re-checks the typed combo, builds the same steps the maker would, writes it.
-static void note_save(int slot) {
-    MkPress mk[CE_MAKE_MAX];
-    int err, at;
-    const int cnt = tkn_parse(g_menu.nt_buf, mk, (int)CE_MAKE_MAX, CE_GAP_CS_DEF, CE_GAP_CS_ZERO, &err, &at);
-    if (!cnt) {
-        char b[96];
-        snprintf(b, sizeof(b), "Typed combo: %s\nNothing was written", tkn_error_name(err));
-        NotifyStatic(TEX_ICON_SYSTEM, b);
-        g_menu.page = PG_NOTATE; g_menu.sub = 0;
-        return;
-    }
-    if (!ed_buffers()) { NotifyStatic(TEX_ICON_SYSTEM, "Combo maker: not enough memory"); return; }
-    const uint32_t n = ce_make_build(mk, cnt, g_ed_work);
-    if (!n) {
-        NotifyStatic(TEX_ICON_SYSTEM, "Combo maker: that combo is too long\nNothing was written");
-        g_menu.page = PG_NOTATE; g_menu.sub = 0;
-        return;
-    }
-    if (slot_write(slot, g_ed_work, n, (uint32_t)cnt, 0) != 0) {
-        Notify(TEX_ICON_SYSTEM, "Combo slot %d: could not write the combo\nNothing changed", slot + 1);
-        g_menu.page = PG_NOTATE; g_menu.sub = 0;
-        return;
-    }
-    g_menu.slot = slot;
-    g_cfg_dirty |= CFG_SLOT;
-    slot_info_refresh(slot, n, (uint32_t)cnt);
-    const uint32_t hs = ce_hundredths(n);
-    Notify(TEX_ICON_SYSTEM, "Combo saved to slot %d\n%u presses, %u.%02u s", slot + 1, (unsigned)cnt, hs / 100, hs % 100);
-    g_menu.nt_len = 0; g_menu.nt_buf[0] = 0;
-    g_menu.page = PG_TOOLS; g_menu.sub = 2;
-}
 
 // Runs the request menu_step left for this sample (menu_logic.h, act).
 static void menu_act(void) {
@@ -965,13 +931,10 @@ static void menu_act(void) {
     case ACT_EDIT_CANCEL: NotifyStatic(TEX_ICON_SYSTEM, "Timing edit cancelled\nNothing was written"); break;
     case ACT_MAKE_CANCEL: NotifyStatic(TEX_ICON_SYSTEM, "Combo maker cancelled\nNothing was written"); break;
     case ACT_MAKE_SAVE: mk_save(g_menu.act_arg); break;
-    case ACT_NOTE_SAVE: note_save(g_menu.act_arg); break;
-    case ACT_NOTE_PARSE: break;                              // the panel re-checks the text on its own (note_preview)
-    case ACT_NOTE_CANCEL: NotifyStatic(TEX_ICON_SYSTEM, "Typed combo cancelled\nNothing was written"); break;
     case ACT_MAKE_NOTE:                                       // v2.18: why an Add or Save did nothing
         if (g_menu.act_arg == MK_NOTE_EMPTY) NotifyStatic(TEX_ICON_SYSTEM, "Pick a direction or a button first");
         else if (g_menu.act_arg == MK_NOTE_FULL) NotifyStatic(TEX_ICON_SYSTEM, "Combo maker: 40 steps is the most\nDelete a step to add another");
-        else if (g_menu.act_arg == MK_NOTE_NOTATION) NotifyStatic(TEX_ICON_SYSTEM, "That combo does not parse yet\nFix it, then X again");
+        else if (g_menu.act_arg == MK_NOTE_NOTATION) NotifyStatic(TEX_ICON_SYSTEM, "Nothing typed yet\nPick characters with Square, then X");
         else NotifyStatic(TEX_ICON_SYSTEM, "Add a step first, then Save");
         break;
     default: break;
@@ -993,14 +956,13 @@ static void menu_view_page(OvMenuView *v) {
         else snprintf(vb[0], sizeof(vb[0]), "slot %d empty", s + 1);
         v->value[0] = vb[0];
         v->label[1] = "Build a combo"; v->value[1] = "";
-        v->label[2] = "Type a combo"; v->value[2] = "";                       // v2.23: notation
-        v->label[3] = "Right stick L/R";
+        v->label[2] = "Right stick L/R";
         snprintf(vb[2], sizeof(vb[2]), "slot %d (R = mirror)", g_menu.stk_x + 1);
-        v->value[3] = vb[2];
-        v->label[4] = "Right stick U/D";
+        v->value[2] = vb[2];
+        v->label[3] = "Right stick U/D";
         snprintf(vb[3], sizeof(vb[3]), "slot %d (U = mirror)", g_menu.stk_y + 1);
-        v->value[4] = vb[3];
-        v->label[5] = "Back"; v->value[5] = "";
+        v->value[3] = vb[3];
+        v->label[4] = "Back"; v->value[4] = "";
         v->footer = "L/R SLOT  X OPEN  O BACK";
     } else if (g_menu.page == PG_EDIT) {
         const int P = g_ed_P;
@@ -1024,77 +986,76 @@ static void menu_view_page(OvMenuView *v) {
         }
         v->footer = "L/R 1 FRAME  L1/R1 6  X SAVE  O CANCEL";
     } else if (g_menu.page == PG_MAKE) {
-        // v2.18 one-screen builder: CE_MAKE_VIS step rows (scrolled, plain values), then the five input rows.
-        static char mlb[CE_MAKE_ROWS][64], mvb[CE_MAKE_ROWS][24];
+        // v2.18 one-screen builder: CE_MAKE_VIS step rows (scrolled), then the input rows.
+        // v2.26: the notation box is a mode here, not a page. When it is open its two rows (the text and the
+        // character picker) sit above the same step list, so what is typed and what is listed are one combo.
+        static char mlb[CE_MAKE_ROWS][64], mvb[CE_MAKE_ROWS][32];
         const int n = g_menu.mk_n, top = g_menu.mk_top;
+        const int typing = g_menu.mk_mode == MK_MODE_TYPE;
+        // The rows are always laid out in the same slots, so the cursor maths does not move when the box opens.
+        const int row_text = 0, row_pick = 1;
+        const int first_step = typing ? 2 : 0;                  // the list starts lower while the box is open
+        const int vis = typing ? (int)CE_MAKE_VIS - 2 : (int)CE_MAKE_VIS;
         snprintf(title, sizeof(title), "BUILD A COMBO  %d STEP%s", n, n == 1 ? "" : "S");
         v->title = title;
         v->rows = CE_MAKE_ROWS;
         v->strip = 0;
         v->plain_rows = (int)CE_MAKE_VIS;
-        v->selected = g_menu.sub < n ? g_menu.sub - top : (int)CE_MAKE_VIS + (g_menu.sub - n);
-        for (int r = 0; r < (int)CE_MAKE_VIS; r++) {
-            const int k = top + r;
-            mlb[r][0] = mvb[r][0] = 0;
+        if (typing) {
+            char conv[192];
+            snprintf(mlb[row_text], sizeof(mlb[0]), "Type");
+            snprintf(mvb[row_text], sizeof(mvb[0]), "%s", g_menu.nt_len ? tk_g_text(conv, sizeof(conv), g_menu.nt_buf) : "(empty)");
+            snprintf(mlb[row_pick], sizeof(mlb[1]), "Pick");
+            {
+                size_t used = 0;
+                const char *g = NT_GROUP_CHARS[g_menu.nt_grp];
+                char *p = mvb[row_pick];
+                for (int i = 0; g[i] && used + 4 < sizeof(mvb[0]); i++) {
+                    const int cur = i == g_menu.nt_idx;
+                    p[used++] = cur ? '[' : ' ';
+                    p[used++] = g[i] == ' ' ? '_' : g[i];
+                    p[used++] = cur ? ']' : ' ';
+                    p[used] = 0;
+                }
+            }
+            v->value_kind[row_text] = g_menu.nt_len && g_menu.nt_err ? 2 : 0;   // red while the text is half a press
+            v->value_kind[row_pick] = 0;
+            v->selected = g_menu.mk_note_row == 0 ? row_text : row_pick;
+        } else {
+            v->selected = g_menu.sub < n ? g_menu.sub - top : (int)CE_MAKE_VIS + (g_menu.sub - n);
+        }
+        v->label[row_text] = typing ? mlb[row_text] : 0;
+        v->value[row_text] = typing ? mvb[row_text] : 0;
+        v->label[row_pick] = typing ? mlb[row_pick] : 0;
+        v->value[row_pick] = typing ? mvb[row_pick] : 0;
+        for (int r = 0; r < vis; r++) {
+            const int k = top + r, at = first_step + r;
+            mlb[at][0] = mvb[at][0] = 0;
             if (k < n) {
-                char name[40];
-                ce_step_name(name, sizeof(name), g_menu.mk[k].buttons);
-                snprintf(mlb[r], sizeof(mlb[r]), "%2d %s", k + 1, name);
-                snprintf(mvb[r], sizeof(mvb[r]), "%u.%02us", g_menu.mk[k].cs / 100, g_menu.mk[k].cs % 100);
-            } else if (r == 0 && n == 0) snprintf(mlb[r], sizeof(mlb[r]), "No steps yet");
-            v->label[r] = mlb[r];
-            v->value[r] = mvb[r];
+                char shapes[24];
+                ce_step_glyphs(shapes, sizeof(shapes), g_menu.mk[k].buttons);   // v2.26: shapes, not names
+                snprintf(mlb[at], sizeof(mlb[at]), "%2d %s", k + 1, shapes);
+                snprintf(mvb[at], sizeof(mvb[at]), "%u.%02us", g_menu.mk[k].cs / 100, g_menu.mk[k].cs % 100);
+            } else if (r == 0 && n == 0 && !typing) snprintf(mlb[at], sizeof(mlb[at]), "No steps yet");
+            v->label[at] = mlb[at];
+            v->value[at] = mvb[at];
         }
         const int in = (int)CE_MAKE_VIS;
         const uint32_t gcs = (uint32_t)g_menu.mk_gap;
-        v->label[in + 0] = "Direction";   v->value[in + 0] = CE_DIR_NAME[g_menu.mk_dir];
-        v->label[in + 1] = "Button";      v->value[in + 1] = CE_BTN_NAME[g_menu.mk_btn];
-        v->label[in + 2] = "Gap after it"; snprintf(vb[2], sizeof(vb[2]), "%u.%02us", gcs / 100, gcs % 100); v->value[in + 2] = vb[2];
-        v->label[in + 3] = "Add step";    v->value[in + 3] = "X";
-        v->label[in + 4] = "Save";        v->value[in + 4] = n ? "X, choose a slot" : "add a step first";
-        v->footer = "X ADD  L/R CHANGE  TRI DELETE  O CANCEL";
-    } else if (g_menu.page == PG_NOTATE) {
-        // v2.23 notation screen: the typed text first, then the character picker, then what the text will play
-        // and the save row. The picker line shows every character of the group with the picked one in brackets.
-        static char nlb[NT_ROWS][72], nvb[NT_ROWS][48];
-        const char *msg = 0;
-        char pick[48], pre[CE_MAKE_MAX * 8];
-        int cnt;
-        // Row order matches the enum: Text, Pick, Plays, Save, Back. The cursor (v->selected) walks them.
-        snprintf(nlb[NT_ROW_TEXT], sizeof(nlb[0]), "%s", g_menu.nt_len ? g_menu.nt_buf : "(nothing typed yet)");
-        snprintf(nlb[NT_ROW_PICK], sizeof(nlb[1]), "Pick");
-        {
-            size_t used = 0;
-            const char *g = NT_GROUP_CHARS[g_menu.nt_grp];
-            pick[0] = 0;
-            for (int i = 0; g[i] && used + 4 < sizeof(pick); i++) {
-                const int cur = i == g_menu.nt_idx;
-                pick[used++] = cur ? '[' : ' ';
-                pick[used++] = g[i] == ' ' ? '_' : g[i];
-                pick[used++] = cur ? ']' : ' ';
-                pick[used] = 0;
-            }
-            snprintf(nvb[NT_ROW_PICK], sizeof(nvb[1]), "%s  (%s)", pick, NT_GROUP_NAME[g_menu.nt_grp]);
-        }
-        cnt = note_preview(&g_menu, pre, sizeof(pre), &msg);
-        snprintf(nlb[NT_ROW_PLAYS], sizeof(nlb[2]), "Plays");
-        snprintf(nvb[NT_ROW_PLAYS], sizeof(nvb[2]), "%s", cnt > 0 ? pre : (msg ? msg : "-"));
-        snprintf(nlb[NT_ROW_SAVE], sizeof(nlb[3]), "Save");
-        snprintf(nvb[NT_ROW_SAVE], sizeof(nvb[3]), cnt > 0 ? "X" : "type a combo");
-        snprintf(nlb[NT_ROW_BACK], sizeof(nlb[4]), "Back");  nvb[NT_ROW_BACK][0] = 0;
-        snprintf(title, sizeof(title), "TYPE A COMBO  %d/%d%s", g_menu.nt_len, (int)TKN_MAX_LEN,
-                 cnt > 0 ? "" : "  - fix it");
-        v->title = title;
-        v->rows = NT_ROWS;
-        v->selected = g_menu.sub >= 0 && g_menu.sub < NT_ROWS ? g_menu.sub : 0;
-        v->plain_rows = NT_ROWS;
-        for (int r = 0; r < NT_ROWS; r++) { v->label[r] = nlb[r]; v->value[r] = nvb[r]; }
-        v->value_kind[NT_ROW_PLAYS] = cnt > 0 ? 1 : 2;
-        v->value_kind[NT_ROW_SAVE] = cnt > 0 ? 1 : 0;
-        v->footer = "SQ ADD  TRI DEL  L1/R1 GROUP  L/R PICK  X SAVE  O BACK";
+        static char dsh[24], bsh[24];
+        ce_step_glyphs(dsh, sizeof(dsh), CE_DIR_MASK[g_menu.mk_dir]);
+        ce_step_glyphs(bsh, sizeof(bsh), CE_BTN_BITS[g_menu.mk_btn]);
+        v->label[in + MK_IN_DIR] = "Direction"; v->value[in + MK_IN_DIR] = dsh;
+        v->label[in + MK_IN_BTN] = "Button";    v->value[in + MK_IN_BTN] = bsh;
+        v->label[in + MK_IN_GAP] = "Gap after it"; snprintf(vb[2], sizeof(vb[2]), "%u.%02us", gcs / 100, gcs % 100); v->value[in + MK_IN_GAP] = vb[2];
+        v->label[in + MK_IN_ADD] = "Add step";  v->value[in + MK_IN_ADD] = "X";
+        v->label[in + MK_IN_TYPE] = "Type a combo"; v->value[in + MK_IN_TYPE] = typing ? "typing..." : "X to type";
+        v->label[in + MK_IN_SAVE] = "Save";     v->value[in + MK_IN_SAVE] = n ? "X, choose a slot" : "add a step first";
+        v->footer = typing ? "SQ ADD  TRI DEL  L1/R1 GROUP  L/R PICK  X DONE  O DROP"
+                           : "X ADD  L/R CHANGE  TRI DELETE  O CANCEL";
     } else {   // PG_MAKE_SLOT
         const int full = (g_menu.full_mask >> g_menu.mk_slot) & 1u;
-        snprintf(title, sizeof(title), g_menu.mk_from_note ? "SAVE THE TYPED COMBO" : "SAVE COMBO TO A SLOT");
+        snprintf(title, sizeof(title), "SAVE COMBO TO A SLOT");
         v->title = title;
         v->rows = 3;
         v->label[0] = "Slot";
@@ -1270,7 +1231,6 @@ static void ov_timing_add(uint64_t flip_us, uint64_t t0, uint64_t t1) {
 // v2.18: the builder page has its own panel (CE_MAKE_ROWS rows, no slot strip, 120 % wide); every other page keeps v1.09's.
 static void ov_page_layout(int *rows, int *strip, uint32_t *wpct) {
     if (g_menu.page == PG_MAKE) { *rows = (int)CE_MAKE_ROWS; *strip = 0; *wpct = 120; }
-    else if (g_menu.page == PG_NOTATE) { *rows = 8; *strip = 0; *wpct = 120; }
     else { *rows = ITEM_COUNT; *strip = 1; *wpct = 100; }
 }
 
@@ -1708,7 +1668,7 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
     if (g_slot_count) snprintf(combo_line, sizeof(combo_line), " (combo slot %d loaded: %u frames)", g_menu.slot + 1, g_slot_count);
     else snprintf(combo_line, sizeof(combo_line), " (combo slot %d)", g_menu.slot + 1);
     if (g_menu_enabled)
-        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.25)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror", combo_line);
+        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.26)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror", combo_line);
     else
         Notify(TEX_ICON_SYSTEM, "Combo Macro ON%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)", combo_line);
     return 0;

@@ -76,7 +76,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   system("rm -rf /tmp/tkcm_test; mkdir -p /tmp/tkcm_test");
   fake_len=CAVE_OFF+0x1000; fake_mem=calloc(1,fake_len); memcpy(fake_mem+SITE_OFF,SITE_ORIG,7);
   CHK(plugin_load(0,0)==0); CHK(g_menu_enabled);
-  CHK(g_pluginVersion==0x225);   // v2.25 made the notation screen navigable
+  CHK(g_pluginVersion==0x226);   // v2.26 folded the notation box into the builder
 
   printf("G1) gap 0.00: encodes as back to back, decodes back, other gaps unchanged\n");
   CHK(ce_cs_frames(0)==0 && ce_cs_frames(7)==4 && ce_cs_frames(20)==12 && ce_cs_frames(500)==300);
@@ -305,8 +305,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     sample19(MB_TRIANGLE,0x80,0x80); sample19(0,0x80,0x80);
     CHK(g_menu.page==PG_TOOLS && g_menu.sub==0);
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80); sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
-    sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
-    CHK(g_menu.sub==3);                                                  // v2.23: "Type a combo" took row 2
+    CHK(g_menu.sub==2);                                                  // v2.26: "Right stick L/R" is row 2 again
     sample19(MB_RIGHT,0x80,0x80); sample19(0,0x80,0x80);                  // 10 -> 1 (wraps)
     CHK(g_menu.stk_x==0 && g_menu.stk_changed==0);                        // reset on the next sample
     size_t n=0; unsigned char *b;
@@ -323,8 +322,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
-    sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
-    CHK(g_menu.sub==4);                                                  // v2.23: "Right stick U/D" moved to row 4
+    CHK(g_menu.sub==3);                                                  // v2.26: "Right stick U/D" is row 3
     sample19(MB_LEFT,0x80,0x80); sample19(0,0x80,0x80);                   // 10 -> 9
     CHK(g_menu.stk_y==8);
     menu_open19(); sample19(MB_CIRCLE,0x80,0x80); sample19(0,0x80,0x80); CHK(!g_menu.open);
@@ -336,13 +334,12 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
-    sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
-    CHK(g_menu.page==PG_TOOLS && g_menu.sub==4);
+    CHK(g_menu.page==PG_TOOLS && g_menu.sub==3);
     // the rows read as plain words and show the slots
     { OvMenuView v; menu_view_fill(&v,"x");
-      CHK(v.rows==TOOLS_ROWS && !strcmp(v.label[3],"Right stick L/R") && !strcmp(v.label[4],"Right stick U/D"));
-      CHK(!strcmp(v.value[3],"slot 1 (R = mirror)") && !strcmp(v.value[4],"slot 9 (U = mirror)") && !strcmp(v.label[5],"Back"));
-      CHK(v.selected==4); }
+      CHK(v.rows==TOOLS_ROWS && !strcmp(v.label[2],"Right stick L/R") && !strcmp(v.label[3],"Right stick U/D"));
+      CHK(!strcmp(v.value[2],"slot 1 (R = mirror)") && !strcmp(v.value[3],"slot 9 (U = mirror)") && !strcmp(v.label[4],"Back"));
+      CHK(v.selected==3); }
     // Back on the last row (X) returns to the main menu
     sample19(MB_DOWN,0x80,0x80); sample19(0,0x80,0x80);
     CHK(g_menu.sub==TOOLS_ROWS-1);

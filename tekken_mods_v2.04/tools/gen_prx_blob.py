@@ -12,7 +12,7 @@ def main():
     if len(data) < 4 or data[:4] != b"\x4f\x15\x3d\x1d":
         raise ValueError(f"Invalid PRX magic: {data[:4].hex()}")
     lines = [
-        "/* Embedded GoldHEN PRX tekken_combo_macro v2.25 (the notation screen is a real 5-row menu: Up/Down move the cursor so Save and Back are reachable, and L1/R1 switch the character group instead of Up/Down). Installer never reads /app0 after jailbreak. */",
+        "/* Embedded GoldHEN PRX tekken_combo_macro v2.26 (typing is a Type row inside Build a combo: the text feeds the same mk[] steps the pad builds, and buttons draw as pad shapes). Installer never reads /app0 after jailbreak. */",
         "static const unsigned char combo_prx[]={",
     ]
     for i in range(0, len(data), 24):

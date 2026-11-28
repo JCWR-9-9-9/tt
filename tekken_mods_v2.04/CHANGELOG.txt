@@ -1,4 +1,48 @@
-TEKKEN MODS v2.05 - changelog (installer TABX00011 v02.07, plugin tekken_combo_macro v2.25)
+TEKKEN MODS v2.06 - changelog (installer TABX00011 v02.08, plugin tekken_combo_macro v2.26)
+
+v2.06 / plugin v2.26
+- CHANGED: typing a combo is no longer its own page. "Type a combo" left Combo tools, and the text box
+  now lives inside "Build a combo" as a Type row. One builder, one place to make a combo: tap the steps
+  with the pad, or type the notation, and either way the same list feeds Save.
+  - Combo tools went back to five rows: Edit timing, Build a combo, Right stick L/R, Right stick U/D, Back.
+  - The Type row opens the box under the step list. The box has two rows: the text you typed, and the
+    character picker. Up/Down move between them, Left/Right pick a character, L1/R1 switch the group,
+    Square adds, Triangle deletes the last character.
+  - The typed text IS the step list, not a preview of one: every character goes through the notation
+    parser straight into the same mk[] steps the tapping side builds. Save writes those steps, and the
+    file decodes to exactly what "Build a combo" would have made from the same presses.
+  - Half a press ("d/f+2,1+") is the normal state while typing, so a text that does not parse yet leaves
+    the last good list alone and only turns the text row red. X on a red text says why and stays put.
+  - X with a good text closes the box and keeps the steps; Circle drops the box and the typed text but
+    leaves the builder and its steps, so you can go back to tapping.
+  - The step list, the Direction row and the Button row now draw pad shapes.
+- ADDED: the buttons and directions are drawn as shapes instead of names. Square, Triangle, Cross and
+  Circle are four separate 8x8 glyphs, L1/R1/L2/R2 have their own, and the eight directions have a single
+  arrow each (a diagonal is one arrow, not two). The row that used to read "12 Square" now reads the
+  step number and the shape, and the picker line draws the character you picked.
+  - The typed text and the stored combo are still plain ASCII; only the screen is shapes. The parser,
+    the files and the slot format did not change, so v2.25 slots load unchanged.
+- FIXED: a diagonal step drew its two arrows plus the diagonal arrow (three shapes for one press). The
+  merge compared a glyph byte against a plain char, which is signed on the PS4 target, so the already
+  drawn arrows never matched. It now compares unsigned and rebuilds the row with the diagonal first.
+- FIXED: the builder page was tall enough for the tapping rows only. The Type box reuses the same panel
+  and shares its row count, so the panel does not change size when the box opens.
+- FIXED (build): the plugin Makefile did not create its output folders, so a fresh clone stopped at the
+  linker with "cannot open output file .../bin/plugins/elf_final/...". The Makefile now creates them.
+- FIXED (build): the plugin Makefile tracked no header dependencies, and almost all of this plugin is
+  static inline code in headers. Editing menu_logic.h or combo_edit.h left the previous main.o in place
+  and shipped the older build from a "successful" make. CFLAGS now carries -MMD -MP and the .d files
+  are included, so a header edit rebuilds and relinks.
+- Host tests: the notation suite (test_v223.c) was rewritten for the merged builder - 389 checks. It now
+  proves the tools list is back to five rows, that typing fills the same mk[] the tapping side uses, that
+  a half-typed press keeps the last good list and turns the row red, that X closes the box only on a good
+  text, that Save from the builder writes exactly what a tap-built combo would, and that every button and
+  direction has a distinct glyph. The older suites were updated for the row that moved: Save is now input
+  row 5 and the stick shortcuts are back on tools rows 2 and 3.
+- Build: plugin v2.26 (g_pluginVersion 0x00000226), installer VERSION 02.08 (TABX00011), PRX 175616 bytes,
+  PKG 6619136 bytes. The installer's eboot.bin embeds the v2.26 PRX exactly once, and PkgTool.Core
+  validates the package (28/28 checks OK).
+- Not tested on the PS4: everything in this release.
 
 v2.05 / plugin v2.25
 - FIXED: the "Type a combo" screen could not be navigated. Up/Down were wired to the character group, and

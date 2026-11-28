@@ -1,0 +1,19 @@
+TEKKEN MODS v2.04 (plugin v2.22, installer TABX00011 v02.04) - host test results
+Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
+  test.c            ALL TESTS PASSED (combo + menu)
+  test_v213.c       ALL v2.13 TESTS PASSED (315 checks)
+  test_v214.c       ALL v2.14 TESTS PASSED (1438 checks) (links bench_old.c)
+  test_v216.c       ALL v2.16 TESTS PASSED (slot 10 seed, file, decode, playback, menu, clear, no-overwrite)
+  test_v217.c       ALL v2.17 TESTS PASSED (parse, rebuild, t_us, names, maker build, editor, maker v2.18 screen, cancels, slots)
+  test_v218.c       ALL v2.18 TESTS PASSED
+  test_v219.c       ALL v2.19 TESTS PASSED (2395 checks)
+  test_v220.c       ALL v2.20 TESTS PASSED (278 checks)
+  test_v221.c       ALL v2.21 TESTS PASSED (350 checks)
+  ini_test.c        ALL INI TESTS PASSED
+ASan + UBSan (-fsanitize=address,undefined): test_v216, test_v219, test, ini_test clean (no runtime errors).
+Changed for v2.22 in the suites:
+  - version assertions moved to 0x222 / "(v2.22)"
+  - slot 10 header + menu now expect 12 presses (was 10); the Edit timing save keeps the header count (12)
+  - combo_slot.cfg / overlay.cfg / stick_slots.cfg are asserted absent after the keypress and present after the
+    menu closes (deferred write), plus the reload paths call plugin_unload first (plugin_load is idempotent)
+Not tested on the PS4: everything in this release.

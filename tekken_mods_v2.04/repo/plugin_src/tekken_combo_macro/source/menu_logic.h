@@ -51,12 +51,13 @@ typedef struct { uint32_t buttons, cs; } MkPress;   // v2.18 maker: one step (di
 #include "tk_notation.h"    // v2.23: notation parser/format (pure C); needs the MB_* masks above it
 
 // v2.17 combo tools: pages, requests to main.c, and limits (the editor and the maker share them).
-enum { PG_MAIN, PG_TOOLS, PG_EDIT, PG_MAKE, PG_MAKE_SLOT, PG_NOTATE };
-// Combo tools rows: 0 Edit timing, 1 Build a combo, 2 Type a combo (notation), 3 Right stick L/R slot,
-// 4 Right stick U/D slot, 5 Back
-#define TOOLS_ROWS 6
+enum { PG_MAIN, PG_TOOLS, PG_EDIT, PG_MAKE, PG_MAKE_SLOT };
+// Combo tools rows: 0 Edit timing, 1 Build a combo, 2 Right stick L/R slot, 3 Right stick U/D slot, 4 Back
+// v2.26: the separate "Type a combo" row is gone. Typing lives inside Build a combo, on the same list it
+// builds, so there is one place to make a combo instead of two that each did half of it.
+#define TOOLS_ROWS 5
 enum { ACT_NONE, ACT_EDIT_OPEN, ACT_EDIT_GAP, ACT_EDIT_RESET, ACT_EDIT_SAVE, ACT_EDIT_CANCEL,
-       ACT_MAKE_CANCEL, ACT_MAKE_SAVE, ACT_MAKE_NOTE, ACT_NOTE_PARSE, ACT_NOTE_SAVE, ACT_NOTE_CANCEL };
+       ACT_MAKE_CANCEL, ACT_MAKE_SAVE, ACT_MAKE_NOTE };
 // v2.18 ACT_MAKE_NOTE argument: why an Add or Save did nothing (main.c shows the words).
 enum { MK_NOTE_EMPTY = 1, MK_NOTE_FULL, MK_NOTE_NONE, MK_NOTE_NOTATION };
 #define CE_HZ_FRAMES   60u     // the pad grid: one step per game frame
@@ -67,8 +68,13 @@ enum { MK_NOTE_EMPTY = 1, MK_NOTE_FULL, MK_NOTE_NONE, MK_NOTE_NOTATION };
 #define CE_MAKE_MAX    40u     // presses in one maker combo
 #define CE_EDIT_ROWS   5u      // presses shown at once in the editor
 #define CE_MAKE_VIS    8u      // v2.18 builder: step rows visible at once (the list scrolls)
-#define CE_MAKE_INPUTS 5u      // v2.18 builder input rows: Direction, Button, Gap, Add step, Save
+#define CE_MAKE_INPUTS 6u      // v2.26 builder input rows: Direction, Button, Gap, Add step, Type, Save
 #define CE_MAKE_ROWS   (CE_MAKE_VIS + CE_MAKE_INPUTS)
+// v2.26: the "Type" row opens the notation box *on this page*. The box is a mode, not a second page, so the
+// typed combo and the tapped one are the same list: Text, Pick, then the steps below. Tapping a step and
+// typing are two ways into m->mk[], never two lists to reconcile.
+enum { MK_IN_DIR, MK_IN_BTN, MK_IN_GAP, MK_IN_ADD, MK_IN_TYPE, MK_IN_SAVE };
+enum { MK_MODE_TAP = 0, MK_MODE_TYPE = 1 };
 #define CE_GAP_CS_MIN  7u      // maker gap, hundredths of a second: 0.07 s = CE_MIN_GAP frames (4); 0 (0.00) is also valid (v2.19)
 #define CE_GAP_CS_MAX  500u    // 5.00 s
 #define CE_GAP_CS_DEF  20u     // 0.20 s, the default gap of a new step
@@ -98,9 +104,6 @@ static const char *const NT_GROUP_CHARS[NT_GROUPS] = {
 static const uint32_t NT_GROUP_LEN[NT_GROUPS] = {7u, 8u, 3u};
 static const char *const NT_GROUP_NAME[NT_GROUPS] = {"letters", "buttons", "space + ~"};
 static const char *const NT_GROUP_HELP[NT_GROUPS] = {"d f b u n , /", "1 2 3 4 5 6 7 8", "space  +  ~"};
-// v2.25: the notation screen's rows. Up/Down move the cursor here; the action keys work from any row.
-enum { NT_ROW_TEXT, NT_ROW_PICK, NT_ROW_PLAYS, NT_ROW_SAVE, NT_ROW_BACK };
-#define NT_ROWS 5
 
 enum { MENU_PASS = 0, MENU_SWALLOW = 1 };
 
@@ -125,10 +128,12 @@ typedef struct {
   uint32_t full_mask;     // bit i = slot i+1 holds a combo (set by main.c before each sample)
   int stk_x, stk_y;       // v2.19: slot (0..9) played by Right stick Left (mirror: Right) / Down (mirror: Up)
   int stk_changed;        // v2.19: a stick slot was changed on this sample (main.c saves it)
-  // v2.23 notation screen
+  // v2.23 notation, v2.26 folded into the builder: the text box that feeds the same m->mk[] list
   char nt_buf[TKN_MAX_LEN + 1];  // what has been typed
   int nt_len, nt_grp, nt_idx;    // length, picked group, picked character in that group
-  int mk_from_note;              // the save-slot page was opened from the notation screen
+  int mk_mode;                   // MK_MODE_TAP / MK_MODE_TYPE: whether the Type box is open on the builder
+  int mk_note_row;               // the Type row's cursor (0 = the text, 1 = the picker) while the box is open
+  int nt_err;                    // the text does not parse yet (half a press): the box shows red, the list stays
 } Menu;
 
 typedef struct {           // per pad handle
@@ -136,10 +141,10 @@ typedef struct {           // per pad handle
   int swallow;             // after open/close: hide input until every button is released
 } MenuPad;
 
-// v2.23: the notation screen starts empty on the "letters" group. v2.25: the cursor starts on the Pick row,
-// where the work is, so a fresh screen puts the highlight on the thing the pad edits.
+// v2.23: the notation box starts empty on the "letters" group. v2.26: it is a mode of the builder, and it
+// also refreshes the step list so the typed combo is visible below while it is typed.
 static inline void note_init(Menu *m) {
-  m->nt_len = 0; m->nt_buf[0] = 0; m->nt_grp = 0; m->nt_idx = 0;
+  m->nt_len = 0; m->nt_buf[0] = 0; m->nt_grp = 0; m->nt_idx = 0; m->mk_note_row = 0; m->nt_err = 0;
 }
 
 static inline const char *menu_value(int v) {
@@ -192,25 +197,19 @@ static inline void mk_scroll(Menu *m) {
 
 #include "tk_notation.h"    // v2.23: notation parser/format (pure C); needs MB_* and MkPress above it
 
-// v2.23: shows the typed combo the way it will be played ("d/f+2, 1+2, b+1~3") plus the press count, so the
-// text can be checked before saving. Returns the presses, or -1 when it does not parse; *msg points at the
-// problem.
-static inline int note_preview(const Menu *m, char *out, size_t n, const char **msg) {
-    MkPress mk[CE_MAKE_MAX];
-    int err, at, used = 0;
-    out[0] = 0;
-    const int cnt = tkn_parse(m->nt_buf, mk, (int)CE_MAKE_MAX, CE_GAP_CS_DEF, CE_GAP_CS_ZERO, &err, &at);
-    if (!cnt) { *msg = tkn_error_name(err); return -1; }
-    for (int i = 0; i < cnt; i++) {
-        char one[24];
-        tkn_format(one, sizeof(one), mk[i].buttons);
-        const int need = (int)strlen(one) + (used ? 2 : 0);
-        if ((size_t)(used + need) >= n) break;
-        if (used) { out[used++] = ','; out[used++] = ' '; }
-        memcpy(out + used, one, strlen(one));
-        used += (int)strlen(one);
-        out[used] = 0;
-    }
+// v2.26: the typed text is the steps. Parsing into m->mk[] on every edit means the list below the box is the
+// combo, not a preview of it: the row values, the step order and what Save writes are all the same data.
+// The parser is all-or-nothing, and half a combo ("d/f+2,1+") is the normal state while typing, so a text
+// that does not parse leaves the last good list alone and only raises nt_err; the box shows that in red.
+// Returns the press count, or -1 with *msg naming the problem.
+static inline int note_sync(Menu *m, const char **msg) {
+    MkPress tmp[CE_MAKE_MAX];
+    int err = 0, at = 0;
+    const int cnt = tkn_parse(m->nt_buf, tmp, (int)CE_MAKE_MAX, CE_GAP_CS_DEF, CE_GAP_CS_ZERO, &err, &at);
+    if (cnt <= 0) { *msg = tkn_error_name(err); m->nt_err = 1; return -1; }
+    for (int i = 0; i < cnt; i++) m->mk[i] = tmp[i];
+    m->mk_n = cnt;
+    m->nt_err = 0;
     *msg = 0;
     return cnt;
 }
@@ -226,12 +225,11 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
     if (edge & MB_UP) m->sub = m->sub > 0 ? m->sub - 1 : 0;
     if (edge & MB_DOWN) m->sub = m->sub < TOOLS_ROWS - 1 ? m->sub + 1 : TOOLS_ROWS - 1;
     if (dir && m->sub == 0) { m->slot = (m->slot + SLOT_COUNT + dir) % SLOT_COUNT; m->slot_changed = 1; }
-    if (dir && m->sub == 3) { m->stk_x = (m->stk_x + SLOT_COUNT + dir) % SLOT_COUNT; m->stk_changed = 1; }
-    if (dir && m->sub == 4) { m->stk_y = (m->stk_y + SLOT_COUNT + dir) % SLOT_COUNT; m->stk_changed = 1; }
+    if (dir && m->sub == 2) { m->stk_x = (m->stk_x + SLOT_COUNT + dir) % SLOT_COUNT; m->stk_changed = 1; }
+    if (dir && m->sub == 3) { m->stk_y = (m->stk_y + SLOT_COUNT + dir) % SLOT_COUNT; m->stk_changed = 1; }
     if (edge & MB_CROSS) {
       if (m->sub == 0) { m->page = PG_EDIT; m->sub = 0; m->act = ACT_EDIT_OPEN; }
-      else if (m->sub == 1) { m->page = PG_MAKE; m->sub = 0; m->mk_n = 0; m->mk_dir = 0; m->mk_btn = 0; m->mk_gap = CE_GAP_CS_DEF; m->mk_top = 0; m->mk_from_note = 0; }
-      else if (m->sub == 2) { m->page = PG_NOTATE; m->sub = 0; note_init(m); m->mk_from_note = 0; m->act = ACT_NOTE_PARSE; }
+      else if (m->sub == 1) { m->page = PG_MAKE; m->sub = 0; m->mk_n = 0; m->mk_dir = 0; m->mk_btn = 0; m->mk_gap = CE_GAP_CS_DEF; m->mk_top = 0; m->mk_mode = MK_MODE_TAP; note_init(m); }
       else if (m->sub == TOOLS_ROWS - 1) { m->page = PG_MAIN; m->sub = 0; }
     }
     if (edge & MB_CIRCLE) { m->page = PG_MAIN; m->sub = 0; }
@@ -245,14 +243,55 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
     if (edge & MB_CIRCLE) { m->act = ACT_EDIT_CANCEL; m->page = PG_TOOLS; m->sub = 0; }
     break;
   case PG_MAKE: {
-    // v2.18 one-screen builder. Cursor rows: steps 0..n-1 (Left/Right = that step's gap, Triangle = delete),
-    // then the inputs: Direction, Button, Gap (the next step), Add step, Save. X on Direction, Button, Gap or
-    // Add step adds the step; the cursor stays on the row it was on.
+    // v2.18 one-screen builder. Row layout: 0..n-1 = the steps; then the inputs Direction, Button, Gap (the
+    // next step), Add step, Type (opens the notation box), Save.
+    // v2.26: the Type row makes the box a mode of this page instead of a page of its own. Both routes write
+    // the same m->mk[], so a combo can start typed and finish tapped (or the other way round) and there is
+    // never a second list to reconcile.
     const int n = m->mk_n;
     const int gcs = dir + CE_GAP_CS_BIG * (((edge & MB_R1) != 0) - ((edge & MB_L1) != 0));
+    const int last = n + (int)CE_MAKE_INPUTS - 1;
+    if (m->mk_mode == MK_MODE_TYPE) {
+        // The box is open. It owns the face buttons and the cursor rows; Up/Down walk the text and the
+        // picker, L1/R1 switch the character group, and the list below is live because note_sync() re-parses
+        // on every edit.
+        const int grp = m->nt_grp;
+        const char *msg = 0;
+        if (edge & MB_UP) m->mk_note_row = m->mk_note_row > 0 ? m->mk_note_row - 1 : 0;
+        if (edge & MB_DOWN) m->mk_note_row = m->mk_note_row < 1 ? m->mk_note_row + 1 : 1;
+        const int grp_step = ((edge & MB_R1) != 0) - ((edge & MB_L1) != 0);
+        if (grp_step) m->nt_grp = (grp + (int)NT_GROUPS + grp_step) % (int)NT_GROUPS;
+        if (grp_step || (edge & (MB_UP | MB_DOWN)))
+            if (m->nt_idx >= (int)NT_GROUP_LEN[m->nt_grp]) m->nt_idx = (int)NT_GROUP_LEN[m->nt_grp] - 1;
+        if (m->nt_idx < 0) m->nt_idx = 0;
+        if (dir) {
+            const int cnt = (int)NT_GROUP_LEN[m->nt_grp];
+            m->nt_idx = (m->nt_idx + cnt + dir) % cnt;
+        }
+        if (edge & MB_SQUARE) {
+            if (m->nt_len < (int)TKN_MAX_LEN) {
+                m->nt_buf[m->nt_len++] = NT_GROUP_CHARS[m->nt_grp][m->nt_idx];
+                m->nt_buf[m->nt_len] = 0;
+            }
+            note_sync(m, &msg);
+        }
+        if (edge & MB_TRIANGLE) {
+            if (m->nt_len > 0) { m->nt_len--; m->nt_buf[m->nt_len] = 0; }
+            note_sync(m, &msg);
+        }
+        if (edge & MB_CROSS) {                                  // X here means "take the text": close the box
+            if (note_sync(m, &msg) <= 0) { m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_NOTATION; }
+            else { m->mk_mode = MK_MODE_TAP; m->mk_top = 0; }
+        }
+        if (edge & MB_CIRCLE) {                                 // O drops just the box, not the builder
+            m->mk_mode = MK_MODE_TAP; m->nt_len = 0; m->nt_buf[0] = 0;
+        }
+        mk_scroll(m);
+        break;
+    }
     if (edge & MB_UP) m->sub = m->sub > 0 ? m->sub - 1 : 0;
-    if (edge & MB_DOWN) m->sub = m->sub < n + (int)CE_MAKE_INPUTS - 1 ? m->sub + 1 : n + (int)CE_MAKE_INPUTS - 1;
-    const int in = m->sub - n;                                  // input row 0..4, or < 0 = a step
+    if (edge & MB_DOWN) m->sub = m->sub < last ? m->sub + 1 : last;
+    const int in = m->sub - n;                                  // input row index, or < 0 = a step
     if (in < 0) {
         if (gcs) m->mk[m->sub].cs = (uint32_t)mk_cs_move((int)m->mk[m->sub].cs, gcs);
         if (edge & MB_TRIANGLE) {                               // delete this step
@@ -261,11 +300,14 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
             m->sub = m->sub < m->mk_n ? m->sub : (m->mk_n > 0 ? m->mk_n - 1 : m->mk_n);
         }
     } else {
-        if (in == 0 && dir) m->mk_dir = (m->mk_dir + (int)CE_DIR_OPTS + dir) % (int)CE_DIR_OPTS;
-        if (in == 1 && dir) m->mk_btn = (m->mk_btn + (int)CE_BTN_OPTS + dir) % (int)CE_BTN_OPTS;
-        if (in == 2 && gcs) m->mk_gap = mk_cs_move(m->mk_gap, gcs);
+        if (in == MK_IN_DIR && dir) m->mk_dir = (m->mk_dir + (int)CE_DIR_OPTS + dir) % (int)CE_DIR_OPTS;
+        if (in == MK_IN_BTN && dir) m->mk_btn = (m->mk_btn + (int)CE_BTN_OPTS + dir) % (int)CE_BTN_OPTS;
+        if (in == MK_IN_GAP && gcs) m->mk_gap = mk_cs_move(m->mk_gap, gcs);
         if (edge & MB_CROSS) {
-            if (in <= 3) {                                      // add the step (Direction, Button, Gap, Add step)
+            if (in == MK_IN_TYPE) {                             // open the notation box
+                m->mk_mode = MK_MODE_TYPE; m->mk_note_row = 0;
+                if (!m->nt_len) note_init(m);
+            } else if (in <= MK_IN_ADD) {                       // add the step
                 const uint32_t bits = CE_DIR_MASK[m->mk_dir] | CE_BTN_BITS[m->mk_btn];
                 if (!bits) { m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_EMPTY; }
                 else if (n >= (int)CE_MAKE_MAX) { m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_FULL; }
@@ -273,7 +315,7 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
                     m->mk[n].buttons = bits;
                     m->mk[n].cs = (uint32_t)m->mk_gap;
                     m->mk_n = n + 1;
-                    m->sub = m->sub + 1;                        // same input row, one row further down the list
+                    m->sub = m->sub + 1;
                 }
             } else if (n > 0) {                                 // Save: pick a slot
                 m->page = PG_MAKE_SLOT; m->sub = 0; m->mk_slot = m->slot; m->mk_armed = 0;
@@ -292,69 +334,14 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
       if (m->sub == 1) {
         const int full = (m->full_mask >> m->mk_slot) & 1u;
         if (full && !m->mk_armed) m->mk_armed = 1;              // a slot that holds a combo: X again replaces it
-        else if (m->mk_from_note) { m->act = ACT_NOTE_SAVE; m->act_arg = m->mk_slot; }
         else { m->act = ACT_MAKE_SAVE; m->act_arg = m->mk_slot; }
       } else if (m->sub == 2) {
-        if (m->mk_from_note) { m->page = PG_NOTATE; m->sub = 0; }
-        else { m->page = PG_MAKE; m->sub = m->mk_n + (int)CE_MAKE_INPUTS - 1; }
+        m->page = PG_MAKE; m->sub = m->mk_n + (int)CE_MAKE_INPUTS - 1;
       }
     }
     if (edge & MB_CIRCLE) {
-      if (m->mk_from_note) { m->page = PG_NOTATE; m->sub = 0; }
-      else { m->page = PG_MAKE; m->sub = m->mk_n + (int)CE_MAKE_INPUTS - 1; }
+      m->page = PG_MAKE; m->sub = m->mk_n + (int)CE_MAKE_INPUTS - 1;
       m->mk_armed = 0;
-    }
-    break;
-  case PG_NOTATE:
-    // v2.23/v2.25: the notation text. The pad is the only input, so every press here edits a character:
-    //   Up/Down      move the cursor through the rows (Text, Pick, Plays, Save, Back)
-    //   L1/R1        switch the character group (letters, buttons, space + ~)
-    //   Left/Right   move through that group's characters
-    //   Square       insert the picked character
-    //   Triangle     delete the character before the caret
-    //   Cross        Save row (or anywhere): check the combo and open the slot row
-    //   Circle       leave, writing nothing
-    // The action keys work from any row, so the pad never has to find a row before it can type; the cursor is
-    // there to show where you are and to open a second X on the Save row.
-    {
-      const int grp = m->nt_grp;
-      if (edge & MB_UP)   m->sub = m->sub > 0 ? m->sub - 1 : 0;
-      if (edge & MB_DOWN) m->sub = m->sub < NT_ROWS - 1 ? m->sub + 1 : NT_ROWS - 1;
-      const int grp_step = ((edge & MB_R1) != 0) - ((edge & MB_L1) != 0);
-      if (grp_step) m->nt_grp = (grp + (int)NT_GROUPS + grp_step) % (int)NT_GROUPS;
-      if (grp_step || (edge & (MB_UP | MB_DOWN)))
-        if (m->nt_idx >= (int)NT_GROUP_LEN[m->nt_grp]) m->nt_idx = (int)NT_GROUP_LEN[m->nt_grp] - 1;
-      if (m->nt_idx < 0) m->nt_idx = 0;
-      if (dir) {
-        const int cnt = (int)NT_GROUP_LEN[m->nt_grp];
-        m->nt_idx = (m->nt_idx + cnt + dir) % cnt;
-      }
-      if (edge & MB_SQUARE) {
-        const char c = NT_GROUP_CHARS[m->nt_grp][m->nt_idx];
-        if (m->nt_len < (int)TKN_MAX_LEN) {
-          m->nt_buf[m->nt_len++] = c;
-          m->nt_buf[m->nt_len] = 0;
-        }
-        m->act = ACT_NOTE_PARSE;
-      }
-      if (edge & MB_TRIANGLE) {
-        if (m->nt_len > 0) { m->nt_len--; m->nt_buf[m->nt_len] = 0; }
-        m->act = ACT_NOTE_PARSE;
-      }
-      if (edge & MB_CROSS) {
-        char chk[CE_MAKE_MAX * 8];
-        const char *msg = 0;
-        if (m->sub == NT_ROW_BACK) {                             // the Back row behaves like Circle
-          m->act = ACT_NOTE_CANCEL; m->nt_len = 0; m->nt_buf[0] = 0;
-          m->page = PG_TOOLS; m->sub = 2;
-        } else if (note_preview(m, chk, sizeof(chk), &msg) <= 0) {   // nothing to save yet: say why, stay here
-          m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_NOTATION;
-        } else {
-          m->page = PG_MAKE_SLOT; m->sub = 1; m->mk_slot = m->slot; m->mk_armed = 0; m->mk_from_note = 1;
-        }
-      }
-      if (edge & MB_CIRCLE) { m->act = ACT_NOTE_CANCEL; m->nt_len = 0; m->nt_buf[0] = 0; m->page = PG_TOOLS; m->sub = 2; }
-      m->changed = 1;
     }
     break;
   default:

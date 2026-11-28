@@ -1,0 +1,15 @@
+TEKKEN MODS v2.03 (plugin v2.21, installer TABX00011 v02.03) - host test results
+Build: OpenOrbis clang (llvm-16) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
+  test_v221.c       ALL v2.21 TESTS PASSED (350 checks)  NEW: ignore repeated L3/R3/right-stick triggers during playback
+  test_v220.c       ALL v2.20 TESTS PASSED (278 checks)  first controller only
+  test_v219.c       ALL v2.19 TESTS PASSED (2390 checks)
+  test_v218.c       ALL v2.18 TESTS PASSED
+  test_v217.c       ALL v2.17 TESTS PASSED
+  test_v216.c       ALL v2.16 TESTS PASSED
+  test_v214.c       ALL v2.14 TESTS PASSED (1438 checks) (links bench_old.c)
+  test_v213.c       ALL v2.13 TESTS PASSED (313 checks)
+  test.c            ALL TESTS PASSED (combo + menu) & ALL WRONG-TITLE TESTS PASSED
+  ini_test.c        ALL INI TESTS PASSED
+ASan + UBSan (-fsanitize=address,undefined): test_v221, test_v220, test_v219, test_v218, test_v217, ini_test clean (no runtime errors);
+  test.c clean with ASAN_OPTIONS=detect_leaks=0.
+Not tested on the PS4: everything in this release.

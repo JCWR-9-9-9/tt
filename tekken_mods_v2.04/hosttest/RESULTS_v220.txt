@@ -1,0 +1,18 @@
+TEKKEN MODS v2.02 (plugin v2.20, installer TABX00011 v2.02) - host test results
+Build: OpenOrbis clang (llvm-16) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
+  test.c            ALL TESTS PASSED (combo + menu)                      (assert-based, no count printed)
+  test_v213.c       ALL v2.13 TESTS PASSED (313 checks)
+  test_v214.c       ALL v2.14 TESTS PASSED (1438 checks)  (links bench_old.c)
+  test_v216.c       ALL v2.16 TESTS PASSED                               (no count printed)
+  test_v217.c       ALL v2.17 TESTS PASSED                               (no count printed)
+  test_v218.c       ALL v2.18 TESTS PASSED                               (no count printed)
+  test_v219.c       ALL v2.19 TESTS PASSED (2390 checks)
+  test_v220.c       ALL v2.20 TESTS PASSED (278 checks)  NEW: first controller only
+  ini_test.c        ALL INI TESTS PASSED
+ASan + UBSan (-fsanitize=address,undefined): test.c, test_v217, test_v218, test_v219, test_v220, ini_test clean (no runtime errors).
+  test_v213, test_v216: pass; LeakSanitizer reports leaks in the harness's own allocations (run with detect_leaks=0: pass).
+  test_v214: its timing check (F6, new copy faster than old copy) fails under ASan - the same sanitizer cost noted for v2.01.
+Cave emulators (health_bytes.h unchanged): cave_emu_test.py runs 97365 fails 0;
+  cave_emu_test_v215.py health_bytes.h health_bytes_v214.h runs 767758 fails 0.
+Not run here: the installer test inst_test.cpp (needs the console or the v1.09 harness).
+Not tested on the PS4: everything in this release.
