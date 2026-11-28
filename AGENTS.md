@@ -120,6 +120,22 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
   - Always regenerate the embedded header right after rebuilding the `.prx`, and verify the extracted `eboot.bin` contains the exact `.prx` bytes once.
 - **Fast host unit tests:** Keep platform-independent logic (state machines, INI/config parsers, macro engines, input logic) compilable on Linux (`#ifdef HOST_TEST`) and run with `-fsanitize=address,undefined` before cross-compiling for PS4.
 
+### Menu Screens Built for a Pad (learned on the v2.23/v2.24 combo notation screen)
+
+A PS4 game menu has no keyboard, so any "type it" screen needs three things: a way to reach every
+character with four keys, a live preview so a typo is caught while it is cheap, and a refusal that
+names its reason. These four mistakes cost real releases.
+
+- **Keep the parser pure C and header-only** (`tk_notation.h`, no PS4 headers) so it compiles both in the plugin and in a plain Linux host test. Spell masks out locally (`0x7FFFFFFFu`) instead of reaching for constants that live in other project headers.
+- **Include ordering inside a shared header matters.** If `menu_logic.h` needs the parser, the parser's dependencies (button masks, `MkPress`) must be declared *above* the `#include` in that same header. Symptom of getting it wrong: `unknown type name 'MkPress'` plus a cascade of "conflicting types" from implicit declarations.
+- **Clamp a cursor when the lists it moves between differ in length.** Character groups of 7, 8 and 3 entries kept the old index across a group change, so the picker landed past the end of the shorter group: the panel printed nothing and Square appended a NUL byte into the combo string. Clamp to the new length on every change (including both direction keys at once) and walk longest-to-shortest in both directions in a test.
+- **A row added to a menu must also be added to every text copy of that menu.** The on-screen list and the notification fallback are written twice, in different files, and only one gets edited. Symptom: the panel says "Type a combo" while the notification for the same row says "Right stick L/R". Assert each row's name against the notification text, not just the view struct.
+- **Adding a row shifts every index below it.** Update host tests that navigate by counting Down presses, and prefer `TOOLS_ROWS - 1` or named row constants over magic numbers.
+- **Watch mask completeness when round-tripping bits to text.** A `TKN_BTN_MASK` that stopped at `0x0FC00` silently dropped L2 (`0x0100`) and R2 (`0x0200`) — the formatter printed `7+?`. Assert `format -> parse -> same bits` for every expressible button, not just the common four.
+- **Reuse the existing step builder.** Building steps from notation must call the same `ce_make_build()` as the manual screen, then compare outputs byte for byte. That one assertion proves the new path cannot drift from the old one or from the on-disk slot format.
+- **Routing a save through an existing page needs a provenance flag.** An `mk_from_note` flag is what tells the shared save page to emit the notation action instead of the builder one and to return to the notation screen on Back. Without it, X saves the composer's stale steps and Back strands the user on the wrong screen.
+- **Prove a fix, do not assume it.** After fixing a bug, delete the fix, re-run the suite, and confirm the new check fails. A test that passes both ways tests nothing.
+
 ---
 
 ## 4. Building Android Companion & Utility Apps (`.apk`)

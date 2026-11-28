@@ -1,0 +1,28 @@
+TEKKEN MODS v2.05 (plugin v2.24, installer TABX00011 v02.06) - host test results
+Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
+  test_v223.c       ALL v2.23 TESTS PASSED (332 checks)
+  test_v219.c       ALL v2.19 TESTS PASSED (2395 checks) - regression after the Combo tools row move
+ASan + UBSan (-fsanitize=address,undefined): test_v223, test_v219 clean (no runtime errors, no leaks reported).
+New in v2.23 (test_v223.c):
+  A  button numbering 1..8 -> Square, Triangle, Cross, Circle, L2, R2, L1, R1; 0 and 9 are not buttons
+  B  directions n f b u d and all eight spellings of each diagonal (d/f, df, f/d, fd, button-first)
+  C  '+' puts several buttons on one frame (1+2, 2+1, 1+2+3, b+1+2, 7+8) - the build screen could only do one
+  D  ',' keeps the default gap, '~' is back to back; a walk step and a bare 'n' step
+  E  every refused input names itself: empty, bad character, opposite directions (d/u, f/b), direction twice,
+     missing '+' between buttons (12), 'n' mixed with a button, leading/doubled separator, dangling '+'
+  E2 a trailing ',' or '~' is accepted and just ends the combo ('~' still sets that press's gap)
+  F  tkn_format -> tkn_parse -> same bits for every expressible press (this caught TKN_BTN_MASK dropping L2/R2)
+  G  typing on the pad: character groups, add/delete, live preview ("Ready"/"Problem"), X on a broken text
+     stays put and notifies, X on a good text opens the slot page, saving writes slot 7
+  H  limits: 40 presses fit and 41 are refused; the text box stops at TKN_MAX_LEN
+  I  the older screens still work after "Type a combo" took row 2 (Edit timing, Build a combo, Back)
+Added in the v2.24 fix (both checks fail on the v2.23 code):
+  J  the character picker stays inside its group. The groups are 7, 8 and 3 long, so an index carried
+     over from a longer group used to point past the end of a shorter one: standing on '8' and pressing
+     Down left the picker on index 7 of a 3-character group, the panel showed nothing and Square then
+     appended a NUL to the combo text. Checked on every group change, walked both directions.
+  K  the Combo tools notification names every row. It still listed the pre-v2.23 order, so row 2
+     announced "Right stick L/R" while the screen showed "Type a combo".
+Kept from the previous releases: the notation path builds byte-identical steps to the build screen from the
+same presses and writes the same slot format (MACRO_VER 1), so combos saved before v2.05 are unaffected.
+Not tested on the PS4: everything in this release.
