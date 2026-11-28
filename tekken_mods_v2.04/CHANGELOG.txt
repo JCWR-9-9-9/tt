@@ -1,0 +1,345 @@
+TEKKEN MODS v2.08 - changelog (installer TABX00011 v02.11, plugin tekken_combo_macro v2.30)
+
+v2.30 / plugin v2.30 (installer one patch up, to 02.11, to tell the builds apart)
+- FIXED: a speed change sent from the phone did not take effect on the console, which is the reported
+  "the app changes nothing". Two independent causes, both in the phone handler only:
+  1. The pacer was left on the old schedule. The console's own speed row clears g_pacer.active so the new
+     period is read on the next frame; rm_settings wrote g_menu.speed and stopped, so the old schedule ran
+     to the end first - and never looked changed at all for a slowdown, which is the direction a user
+     tries. It now clears g_pacer.active the same way the menu does.
+  2. The menu row was not redrawn. The overlay is cached by the fields it draws (sel, h0, h1, ovl,
+     g_view_gen) and speed is not one of them, so only bumping g_view_gen makes the row change; the menu
+     path bumps it and the phone path did not, so the console kept drawing the old speed while the phone
+     showed the new one. rm_settings now bumps it.
+- Checked and found already correct, each now pinned by a test so a later edit cannot quietly undo it:
+  the health write lands on the named player and survives the pad frames that follow it; a phone save
+  selects its slot before refreshing, so it loads the combo it just wrote; a phone save reaches disk
+  through an ordinary frame. See hosttest section H/P/Q and M.
+- No companion APK release. Nothing in the app was wrong: it already sends "speed" and already names the
+  player in "p". Build 2.28 of the app works with v2.30 of the plugin. The installer is rebuilt only
+  because it carries the PRX inside it.
+
+v2.08 / plugin v2.28
+- ADDED: a remote API, so a phone on the same Wi-Fi can drive the plugin. It is one JSON object per line
+  over TCP 9876, and it needs a four-character PIN that the console shows in its load notification, so
+  nothing on the network can move a combo without reading the screen. Commands: hello, state, slots, slot,
+  save, delete, settings, record, play, stop, health, ping. See companion/PROTOCOL.md.
+- The API is a second front end onto the same functions the pad calls, not a second implementation: a
+  combo saved from the phone goes through the same builder and the same slot writer, and the settings
+  land in the same config fields with the same dirty flags. Anything the console would refuse - a
+  malformed notation, a combo past the maker's limit, a save while the recorder owns the slot - is refused
+  over the wire too, with a reason.
+- Two forms of save. The short one is the notation the Type box uses. The exact one is a map per press
+  with its own gap and hold, because the notation can only name 0.20 s and back-to-back: a phone that
+  fetched a slot, changed one button and saved it back would otherwise retime every gap in the combo
+  without saying so.
+- The health reply names the mode ("Damage 60%") instead of numbering it, and reports separately whether
+  a percentage can be applied here, so a phone can show the slider or not.
+- FIXED: the PIN was checked by length only, so any four characters reached every slot, and it was a
+  constant that the owner was never shown. It is now compared byte for byte, drawn fresh from the clock on
+  every load, and printed in the load notification as "Phone: port 9876, PIN NNNN". A restarted console
+  hands out a new PIN.
+- FIXED: plugin_unload() could freeze the game for up to a minute. The network thread parked in accept()
+  for the full idle window while the unload path joined it; the listening socket now times out in 200 ms
+  and the loop watches the stop flag. A 32 KB network pool that net_start() had leaked on every reload is
+  now freed in net_stop().
+- FIXED: the plugin told the phone the installer was 02.10 while the PKG was built as 02.09.
+- FIXED: save now reports both counts, "steps" (frames on disk) and "presses" (how many presses), instead
+  of leaving the phone to guess which number it got.
+
+TEKKEN MODS v2.07 - changelog (installer TABX00011 v02.09, plugin tekken_combo_macro v2.27)
+
+v2.07 / plugin v2.27
+- FIXED: the delete key looked dead right after typing a combo. The Type box is a mode of the same page,
+  but it opened from an input row and left the cursor on that row index when it closed. Typing grows the
+  step list, so index 4 stopped being "Type" and became "Gap after it" - an input row, where Triangle does
+  nothing. The box now lands the cursor on the last step it typed (or on the Type row when the list is
+  empty), and the index is clamped to the rows that exist after every edit, so Triangle always deletes
+  the highlighted step and never underflows on an empty list.
+- ADDED: L2 and R2 in the Button row. They were in the notation ("7" and "8") but not in the tapping list,
+  so an L2/R2 press could only be built by typing it.
+- ADDED: a step can carry more than one button by tapping. On the Button row, Square adds the highlighted
+  button to the next step, and Square again takes it away, so "1+2" or "d/f+2+3" can be built with the pad.
+  The Button row draws every button in the set. As soon as the set has anything in it, it is what the step
+  carries, and the set is cleared when the step is added.
+- FIXED: the rest of the pad shapes were drawn badly. L1/L2/R1/R2 were a bar plus one or two 2x2 pips and
+  read as smudges, and a diagonal was a one-pixel hairline with a stub at one end. The four shoulders now
+  have a full bumper bar and clear pips, and the four diagonals are a 2-3 pixel shaft with the head at
+  the corner they point to. Square, Triangle, Cross, Circle, the four straight arrows and the neutral dot
+  are unchanged.
+- Host tests: test_v223.c grew three blocks for these faults - 612 checks. It proves the cursor is on a
+  step row after the box closes (and that Triangle really removes the step, down to an empty list), that
+  L2/R2 and the Square-built button set produce exactly the bits the notation produces for "7" and "2+5",
+  and that no glyph is a copy of another, that each shoulder and diagonal is a distinct drawing, and that
+  a shoulder step draws two different shapes.
+- Build: plugin v2.27, installer 02.09, PRX 175616 bytes (sha256 8e27ef9257e59e86684a9cbd21e92a6450bc79687974bdeb841ef9ffb8746d39).
+
+v2.06 / plugin v2.26
+
+v2.06 / plugin v2.26
+- CHANGED: typing a combo is no longer its own page. "Type a combo" left Combo tools, and the text box
+  now lives inside "Build a combo" as a Type row. One builder, one place to make a combo: tap the steps
+  with the pad, or type the notation, and either way the same list feeds Save.
+  - Combo tools went back to five rows: Edit timing, Build a combo, Right stick L/R, Right stick U/D, Back.
+  - The Type row opens the box under the step list. The box has two rows: the text you typed, and the
+    character picker. Up/Down move between them, Left/Right pick a character, L1/R1 switch the group,
+    Square adds, Triangle deletes the last character.
+  - The typed text IS the step list, not a preview of one: every character goes through the notation
+    parser straight into the same mk[] steps the tapping side builds. Save writes those steps, and the
+    file decodes to exactly what "Build a combo" would have made from the same presses.
+  - Half a press ("d/f+2,1+") is the normal state while typing, so a text that does not parse yet leaves
+    the last good list alone and only turns the text row red. X on a red text says why and stays put.
+  - X with a good text closes the box and keeps the steps; Circle drops the box and the typed text but
+    leaves the builder and its steps, so you can go back to tapping.
+  - The step list, the Direction row and the Button row now draw pad shapes.
+- ADDED: the buttons and directions are drawn as shapes instead of names. Square, Triangle, Cross and
+  Circle are four separate 8x8 glyphs, L1/R1/L2/R2 have their own, and the eight directions have a single
+  arrow each (a diagonal is one arrow, not two). The row that used to read "12 Square" now reads the
+  step number and the shape, and the picker line draws the character you picked.
+  - The typed text and the stored combo are still plain ASCII; only the screen is shapes. The parser,
+    the files and the slot format did not change, so v2.25 slots load unchanged.
+- FIXED: a diagonal step drew its two arrows plus the diagonal arrow (three shapes for one press). The
+  merge compared a glyph byte against a plain char, which is signed on the PS4 target, so the already
+  drawn arrows never matched. It now compares unsigned and rebuilds the row with the diagonal first.
+- FIXED: the builder page was tall enough for the tapping rows only. The Type box reuses the same panel
+  and shares its row count, so the panel does not change size when the box opens.
+- FIXED (build): the plugin Makefile did not create its output folders, so a fresh clone stopped at the
+  linker with "cannot open output file .../bin/plugins/elf_final/...". The Makefile now creates them.
+- FIXED (build): the plugin Makefile tracked no header dependencies, and almost all of this plugin is
+  static inline code in headers. Editing menu_logic.h or combo_edit.h left the previous main.o in place
+  and shipped the older build from a "successful" make. CFLAGS now carries -MMD -MP and the .d files
+  are included, so a header edit rebuilds and relinks.
+- Host tests: the notation suite (test_v223.c) was rewritten for the merged builder - 389 checks. It now
+  proves the tools list is back to five rows, that typing fills the same mk[] the tapping side uses, that
+  a half-typed press keeps the last good list and turns the row red, that X closes the box only on a good
+  text, that Save from the builder writes exactly what a tap-built combo would, and that every button and
+  direction has a distinct glyph. The older suites were updated for the row that moved: Save is now input
+  row 5 and the stick shortcuts are back on tools rows 2 and 3.
+- FIXED (test): the legacy suite (test.c) still pinned "(v2.22)" and 0x222, so it died on its first check
+  of every release since v2.23. It now builds the expected banner from g_pluginVersion, so it keeps
+  testing the banner rather than the version number. It passes again, which makes ten host suites.
+- Build: plugin v2.26 (g_pluginVersion 0x00000226), installer VERSION 02.08 (TABX00011), PRX 175616 bytes,
+  PKG 6619136 bytes. The installer's eboot.bin embeds the v2.26 PRX exactly once, and PkgTool.Core
+  validates the package (28/28 checks OK).
+- Not tested on the PS4: everything in this release.
+
+v2.05 / plugin v2.25
+- FIXED: the "Type a combo" screen could not be navigated. Up/Down were wired to the character group, and
+  nothing on that page ever moved the row cursor, so the highlight sat on row 0 and the rows below it
+  (Plays, Save, Back) could not be reached at all. That is why X looked dead: on a valid combo it opened the
+  slot row correctly, but there was no visible way to get the screen into a state that said so, and on an
+  empty or broken combo it only raised a notification. The screen now behaves like every other menu.
+  - Up/Down move the cursor through five rows: Text, Pick, Plays, Save, Back.
+  - L1 / R1 switch the character group (letters, buttons, space + ~). This is the only change in control:
+    the group used to be on Up/Down, which is what left the cursor with nothing to do.
+  - Left / Right still pick a character in the group; Square adds it, Triangle deletes.
+  - X checks the combo and opens the slot row from ANY row, so saving no longer depends on where the
+    cursor happens to be. X on the Back row leaves without writing, the same as Circle.
+  - The Plays row now shows the parse error in place when the text is not valid, and the title adds
+    "- fix it" so a refused save explains itself on the panel instead of only in a notification.
+  - The screen went from 8 rows to 5, one row per thing you can do, instead of three rows restating the
+    picker ("Group", "Pick", "Square adds") that the pad already showed.
+- Host tests: test_v223.c grew from 332 to 351 checks. New group L proves the cursor walks all five rows in
+  both directions and stops at the ends, that the drawn highlight follows it, that typing works from a row
+  other than Pick, that Up/Down no longer steal the group switch, and that the Back row exits. On the old
+  code the suite does not merely fail, it hangs: Down never changes the group, so the type helper spins.
+  test_v219.c (2395 checks) still passes. Both run clean under ASan+UBSan.
+- Build: plugin v2.25 (g_pluginVersion 0x00000225), installer VERSION 02.07 (TABX00011), embeds v2.25 prx once.
+- Not tested on the PS4: everything in this release.
+
+v2.05 / plugin v2.24
+- FIXED: the notation character picker could step outside its group. The three groups have different
+  lengths (letters 7, buttons 8, space+~ 3), and the position was carried over when the group changed,
+  so standing on '8' (button group, last slot) and pressing Down left the picker on an index past the end
+  of the 3-character group. The panel then showed nothing and Square appended a stray NUL to the combo text.
+  The position is now clamped to the new group on every change, including Up+Down together.
+- FIXED: the Combo tools notification still listed the pre-v2.23 order, so row 2 announced "Right stick L/R"
+  while the screen showed "Type a combo". Every row now names itself correctly.
+- Host tests: test_v223.c grew to 332 checks; the two new groups (J: picker stays inside its group,
+  K: the tools list names every row) both fail on the old code and pass on the fix. test_v219.c (2395
+  checks) still passes. Both run clean under ASan+UBSan.
+- Build: plugin v2.24 (g_pluginVersion 0x00000224), installer VERSION 02.06 (TABX00011), embeds v2.24 prx once.
+- Not tested on the PS4: everything in this release.
+
+v2.05 / plugin v2.23
+- ADDED: "Type a combo" in Combo tools. A combo can now be entered as Tekken notation instead of one menu
+  trip per step, and the notation can express what the build screen cannot.
+  - Buttons are numbered as players number them: 1 Square, 2 Triangle, 3 X, 4 Circle, 5 L1, 6 R1, 7 L2, 8 R2.
+  - Directions: n f b u d and the four diagonals, written d/f, df, f/d, fd (all spellings are the same).
+  - '+' holds words on the same frame: d/f+2 is Down-Right + Triangle, 1+2 is Square + Triangle,
+    1+2+3 is three buttons at once. A press may carry several buttons; the build screen could only do one.
+  - ',' keeps the screen's gap (0.20 s by default), '~' is back to back (no released frame between presses).
+  - A direction on its own (f, d/f) is a walk step; n alone is an empty step, which just adds gap.
+  - Examples: d/f+2,1+2,3  /  f,f+2  /  u/f,n,4  /  b+1~3  /  d/b+4,1+2,7.
+  - The screen refuses what the pad cannot hold: d/u and f/b in one press, 'n' mixed with a button, a
+    missing '+' between buttons (12 instead of 1+2), a dangling '+', a stray separator. Each one names
+    itself in the panel and in a notification, and nothing is written.
+- The notation screen shows what has been typed, the character picker, the combo as it will be played, and
+  the press count. A combo that does not parse shows the reason and offers no Save.
+- The pad is the only input on a PS4, so characters are picked from three rotating groups (letters and , /
+  — buttons 1 to 8 — space + ~): Up/Down picks the group, Left/Right the character, Square adds it,
+  Triangle deletes the last character, X saves (slot page), O leaves and writes nothing.
+- Unchanged for existing files: notation builds exactly the steps the build screen makes from the same
+  presses, and writes the same slot format (MACRO_VER 1). Recordings, Edit timing and slots 1-10 are
+  untouched, so combos saved before v2.05 play the same and can still be edited either way.
+- Build: plugin v2.23 (g_pluginVersion 0x00000223), installer VERSION 02.05 (TABX00011), embeds v2.23 prx once.
+- Unchanged: slot 10 press count, deferred config writes, the sce_module packaging fix (v2.04), splash fix,
+  first controller only, slots 1-10, combo maker, Edit timing, 0.00 gap, right-stick shortcuts, game speed,
+  health, overlay, formats.
+- Host tests: test_v223.c (new, 230 checks: grammar, every error, format round-trip, pad typing, live
+  preview, save path, build-screen parity, limits, older screens) and test_v219.c (2395 checks) both pass.
+- Not tested on the PS4: everything in this release.
+
+v2.04 / plugin v2.22
+- FIXED: slot 10 ("10 Hit Combo 1") reported 10 presses in its header and in the menu, but the combo
+  actually presses 12 buttons: press 1 holds Square + D-pad down + right. The seed now counts the presses
+  from the steps it built, so slot 10 reports 12 and matches the same combo re-saved from the Edit timing
+  page. Combos already on the console are untouched (the seed only writes when slot10.bin is missing).
+- CHANGED: settings are written once, when the menu closes, instead of on every arrow press.
+  - combo_slot.cfg, overlay.cfg and stick_slots.cfg now go to the card in a single write per menu session
+    (previously every keypress rewrote the file). A pending write is also flushed on plugin unload, so a
+    setting is never lost when the menu is never closed.
+  - The values shown in the menu, the notifications and the playback behaviour are unchanged.
+- FIXED: installer PKG was missing sce_module/libc.prx and sce_module/libSceFios2.prx. The app is built
+  against both, so the PKG installed fine but died on launch with "cannot continue using the application,
+  the data of the following application is corrupted". The modules now travel inside the PKG again (the
+  packaged file set is byte-for-byte the same as the working v2.03 build).
+- ADDED: the installer Makefile now refuses to package when sce_module/libc.prx or libSceFios2.prx is
+  missing (check-modules), so this class of launch crash cannot ship unnoticed again. The two files are
+  Sony runtime modules and stay out of git: copy them from the toolchain samples/hello_world/sce_module/.
+- FIXED: the installer no longer leaves the launch image frozen on top of its result screen. It now hides
+  the splash screen right after VideoOut init, so OK/FAILED is visible immediately.
+- FIXED: plugin_load is idempotent. A second call without an unload returns before doing any work, so a
+  GoldHEN reload can no longer double-register hooks or leak the recording buffers.
+- ADDED: the plugin checks the return code of sys_dynlib_load_prx and logs the hex code plus the decoded
+  POSIX errno (ENOENT / ENOEXEC etc.) instead of ignoring failures.
+- ADDED: the installer Makefile validates TITLE_ID / CONTENT_ID shape (check-ids) before packaging, which
+  catches the 0x80990055 install failure at build time.
+- Build: plugin v2.22 (g_pluginVersion 0x00000222), installer VERSION 02.04 (TABX00011), embeds v2.22 prx once.
+- Unchanged: everything from v2.21 (ignore repeated triggers during playback), v2.20 (first controller only),
+  slots 1-10, combo maker, Edit timing, 0.00 gap, right-stick shortcuts, game speed, health, overlay, formats.
+- Host tests: all suites pass (test, v2.13, v2.14, v2.16, v2.17, v2.18, v2.19, v2.20, v2.21, ini) and the
+  ASan+UBSan runs are clean.
+- Not tested on the PS4: everything in this release.
+
+v2.03 / plugin v2.21
+- CHANGED: prevent repeated combo trigger presses while a combo is already playing.
+  - While ST_PLAYING, pressing or holding R3, L3, L3+R3, or pushing the right stick never cancels playback
+    and never restarts or queues another combo. The active combo finishes all its steps uninterrupted.
+  - Holding R3, L3, or the right stick past the end of playback and releasing afterward does not fire a second
+    combo; a fresh press (or stick re-center + push) after the combo finishes is required.
+  - Pressing L3 + OPTIONS still opens the mod menu (stopping playback cleanly).
+  - Pressing any normal gameplay button (Square/Triangle/Cross/Circle/D-pad/L1/R1/touchpad/etc.) during
+    playback still cancels playback immediately as before.
+- Build: plugin v2.21 (g_pluginVersion 0x00000221), installer VERSION 02.03 (TABX00011), embeds v2.21 prx once.
+- Unchanged: first controller only (v2.20), combo maker, Edit timing, slots 1-10, 0.00 gap, right-stick shortcuts,
+  mirrors, game speed, health, overlay, file formats.
+- Host tests: test_v221.c (new, 350 checks) + test_v220.c (278 checks) + full regression suites (ASan/UBSan clean).
+- Not tested on the PS4: everything in this release.
+
+TEKKEN MODS v2.02 - changelog (installer TABX00011 v2.02, plugin tekken_combo_macro v2.20)
+
+v2.02 / plugin v2.20
+- CHANGED: only the first controller drives the mod. The menu (L3 + OPTIONS) and its navigation, the R3 and L3
+  combos and the right stick shortcuts are read from the first controller's pad handle. Every other pad is
+  passed through untouched (no strip of L3 / R3, no stick change, no recording, no playback, no speed pacing).
+  The first controller = scePadGetHandle(initial user, standard, 0), asked every 250 ms; if the API never answers,
+  the first pad with real input is the first controller (kept until the API answers).
+- Build: plugin links SceUserService (new in the Makefile LIBS). Installer VERSION 2.02, embeds the v2.20 prx once.
+- Unchanged: combo maker, Edit timing, slots 1-10, 0.00 gap, mirrors, game speed, health, overlay, file formats.
+- Host tests: test_v220.c (new, 278 checks), and the older suites with version strings 2.20 / 0x220.
+- Not tested on the PS4: everything in this release.
+
+TEKKEN MODS v2.01 - changelog (installer TABX00011 v2.01, plugin tekken_combo_macro v2.19)
+
+v2.01 / plugin v2.19
+- NEW: maker gap 0.00 = back to back. The next press starts on the frame after the current press (CE_TAP_FRAMES = 3),
+  no released frame between two presses of different buttons. Two presses of the same button keep one released frame
+  (the parser needs a change of buttons to see a second press). The last step at 0.00 keeps one released frame.
+  Left/Right on the gap: 0.07 -> 0.00 -> 0.07 (no 0.01..0.06 values). Non-zero gaps unchanged (start to start, rounded
+  to the nearest frame, minimum 4 frames).
+- NEW: right stick shortcuts (Tekken build only). Left plays combo X, Right plays X mirrored (Left<->Right in every step,
+  stick X flipped); Down plays combo Y, Up plays Y mirrored (Up<->Down, stick Y flipped). X and Y slots chosen in
+  Combo tools, rows "Right stick L/R" and "Right stick U/D" (default slot 10 for both), saved in stick_slots.cfg.
+- Stick trigger: edge-triggered. Fires when an axis goes 96 or more from 0x80 (RS_FIRE); re-arms only when both axes
+  are within 40 of 0x80 (RS_DEAD). Only while idle: not while recording, playing, or with the mod menu open.
+- Stick combo playback reads its slot file at each push into its own buffer (g_stk); R3 / L3 play the selected slot
+  from g_slot exactly as before. While a stick combo plays it sets the right stick (the real stick is ignored).
+- ce_mirror_step() (combo_edit.h) is the one mirror: H = the L3 transform as before, V = the same for Up/Down.
+- Version: plugin v2.19 (g_pluginVersion 0x219), installer v2.01.
+- Host tests: test_v219.c (2390 checks). test.c, test_v213, test_v214, test_v216, test_v217 and test_v218 were updated
+  only for the version strings, and test_v217 for the new 0.00 minimum on the gap.
+- Not tested on the PS4: everything in this release.
+
+TEKKEN MODS v2.00 - changelog (installer TABX00011 v2.00, plugin tekken_combo_macro v2.18)
+
+v2.00 / plugin v2.18
+- CHANGED: Combo tools > Build a combo is one screen. Each row is one step: a direction, a button, or both
+  (Up+Right + X). Direction (none, Up, Up+Right, Right, Down+Right, Down, Down+Left, Left, Up+Left) and Button
+  (none, X, Circle, Square, Triangle, L1, R1) are picked on the same screen with Left/Right.
+  The gap after a step is in hundredths of a second (default 0.20 s, Left/Right 0.01 s, L1/R1 0.10 s,
+  min 0.07 s = 4 frames, max 5.00 s), stored in whole frames of the 60 Hz grid.
+  X on Direction, Button, Gap or Add step adds the step (the cursor stays on its row). Left/Right on a step
+  edits that step's gap only; Triangle deletes it. Save (X) picks slot 1-10; X twice replaces a full slot.
+  O cancels and writes nothing. The list shows 8 steps at a time with a scroll and a step count (max 40).
+  The builder panel is taller and 20 % wider than the other pages.
+- Unchanged: Edit timing (v2.17), slots 1-9, slot 10 seed, recording, playback, health, game speed, overlay,
+  the slot writer and file format.
+- Host tests: test_v218.c (new: names, all 62 direction+button steps encode and decode, gap edit moves only
+  its step and the following times, save and decode, empty save and 40-step cap notices, delete, cancel
+  writes nothing, scroll window, render at 720p, 1080p and 4K, slots 1-9 untouched). test_v217.c maker section
+  rewritten for the new screen (its other tests unchanged). test.c, test_v213, test_v214, test_v216: version
+  strings only (2.18). ASan/UBSan: test_v217, test_v218 and test pass.
+- Not tested on the PS4: everything above. The host tests use fake pad samples and in-memory file calls.
+
+TEKKEN MODS v1.09 - changelog (installer TABX00011 v1.09, plugin tekken_combo_macro v2.17)
+
+v1.09 / plugin v2.17
+- NEW: Combo tools, opened with Triangle on the "Combo slot" row of the mod menu (L3 + OPTIONS).
+  * Edit timing: the presses of the selected slot, and the gap after each one in seconds. Left/Right moves
+    the gap by one pad frame (1/60 s), L1/R1 by six frames. Min = the press's own hold (a gap shorter than
+    that would merge two presses); max = 5.00 s. Triangle puts one gap back. X saves the slot; O cancels.
+    Changing a gap moves the presses after it and rewrites t_us on the 60 Hz grid; buttons and order kept.
+    The header press count of the slot is kept as it was.
+  * Build a combo: pick a button or direction (X, Circle, Square, Triangle, L1, R1, Up, Down, Left, Right,
+    Down+Right, Down+Left, Up+Right, Up+Left), a gap after it, Add press, Undo last press, then Choose a
+    slot (1-10). Each press is 3 frames (50 ms) with its buttons and sticks neutral; the gap is min 4 frames
+    (one released frame after the tap), max 5.00 s, up to 40 presses. X saves; a full slot needs X twice.
+  * Cancel: O on any tools page writes nothing; closing the menu (L3 + OPTIONS) writes nothing either.
+  * Both write through the slot writer used by every slot (temp file, then rename), in the same format.
+- Unchanged: slots 1-9 logic, recording (L3+R3), playback (R3, L3 mirror), health, game speed, overlay,
+  the v1.08 slot 10 seed. The Combo slot row keeps its footer and its notices.
+- The on-screen menu text is English (the menu font is ASCII); the Arabic instructions are in the README.
+
+Host tests (hosttest/):
+  test.c, test_v213.c, test_v214.c, test_v216.c  - existing suites, pass (version strings now 2.17).
+  test_v217.c                                   - new: parse, rebuild, t_us, names, maker build, editor and
+                                                  maker through the pad path, saves, cancels, slots 1-9.
+  cave_emu_test.py, cave_emu_test_v215.py       - health cave, pass (health_bytes.h unchanged).
+Build: see the v1.08 steps (OpenOrbis toolchain, GoldHEN SDK); `make` in repo/plugin_src/tekken_combo_macro,
+then the installer's `make`. The host tests: cc -DTK_HOST_TEST -I. -Iorbis -o t test_v217.c -lm (run in hosttest/).
+
+Not tested on the PS4: everything above. The host tests use fake pad samples and in-memory file calls.
+
+TEKKEN MODS v1.08 - changelog (installer TABX00011 v1.08, plugin tekken_combo_macro v2.16)
+
+v1.08 / plugin v2.16 (Nov 10 2026)
+- NEW: slot 10 has a fixed combo, "10 Hit Combo 1" (Marshall Law, from the PDF). 10 presses at
+  0.00 / 0.20 / 0.40 / 0.60 / 0.90 / 1.20 / 1.50 / 1.80 / 2.10 / 2.40 s, each a 50 ms tap on the 60 Hz pad grid.
+  Press 1 = Square with the D-pad held down + right (buttons DOWN and RIGHT bits, sticks neutral).
+- The fixed combo is written to slot10.bin at plugin start only when that file does not exist yet.
+  An existing slot 10 (a recording) is never replaced. Square, Square on the Combo slot row (slot 10)
+  clears it; the fixed combo comes back at the next plugin start (next game launch).
+- slot_write(): one writer for every slot file. macro_save() calls it with the same header and bytes
+  as before, so slots 1 to 9 behave as in v2.15.
+- Installer v1.08: ships plugin v2.16, APP_VER/VERSION 1.08. Never touches /data/GoldHEN/combo_macro/.
+- Host tests: test_v216.c (seed, header, 10 presses and times, playback samples, mirror, menu 1..10 wrap,
+  clear and re-seed, no overwrite of a recording, slots 1-9 untouched) and slot10_decode_v216.py
+  (independent decoder of slot10.bin against the PDF table). Old suites updated for v2.16 strings and
+  for slot 10 being non-empty at load.
+- Not in this version: recording a combo straight from the in-game training combo list.
+- Not tested on a PS4 yet.
+
+v1.07 / plugin v2.15 (Oct 27 2026)
+- P1 Health and P2 Health also offer Damage 105 / 110 / 120 / 150 / 200 %.
+- Unchanged in v1.08: health logic, game speed, overlay, slots 1 to 9.

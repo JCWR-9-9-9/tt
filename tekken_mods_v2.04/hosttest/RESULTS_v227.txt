@@ -1,0 +1,64 @@
+TEKKEN MODS v2.07 (plugin v2.27, installer TABX00011 v02.09) - host test results
+Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
+  test_v223.c       ALL v2.23 TESTS PASSED (612 checks) - merged builder, pad shapes, v2.27 cursor/buttons/glyphs
+  test_v219.c       ALL v2.19 TESTS PASSED (2395 checks) - regression after the builder merge
+  test_v218.c       ALL v2.18 TESTS PASSED - builder rows and the render check follow the glyph rows
+  test_v217.c       ALL v2.17 TESTS PASSED - Save moved to input row 5
+  test_v213.c       ALL v2.13 TESTS PASSED (315 checks)
+  test_v214.c       ALL v2.14 TESTS PASSED (1438 checks, linked with bench_old.c)
+  test_v216.c       ALL v2.16 TESTS PASSED
+  test_v220.c       ALL v2.20 TESTS PASSED (278 checks)
+  test_v221.c       ALL v2.21 TESTS PASSED (350 checks)
+ASan + UBSan (-fsanitize=address,undefined): test_v223, test_v219 clean (no runtime errors, no leaks reported).
+Plugin and installer built clean with the OpenOrbis clang (llvm-18) toolchain: no warnings.
+
+What changed in v2.27 (test_v223.c, three new blocks):
+  K  The cursor stays on the steps. Typing "d,1" from the Type row grows the list to two steps; closing
+     the box now lands the highlight on the last step, not on the input row it opened from. Triangle then
+     really deletes, down to an empty list, and a stale index is clamped so it cannot point past the rows
+     that exist (an empty list must not underflow). Circle lands the cursor the same way.
+  L  L2/R2 and multi-button steps from the tap rows. CE_BTN_OPTS is 9 with L2 = 0x100 and R2 = 0x200, and
+     the bits a tapped L2 step stores are exactly the bits the notation "7" parses to. Square on the
+     Button row builds a set: Triangle then L1 gives "2+5", the row draws both shapes, the set is written
+     into the step and cleared afterwards. A direction still combines with the set ("u/f+3").
+  M  The pad glyphs are distinct and thick enough to read. Every shape has 11+ lit pixels (the neutral dot
+     is the small one, 4), no two glyphs are the same drawing, L1/L2/R1/R2 are four different shapes, the
+     four diagonals are four different directions with at least six rows of 2+ pixels, and a step built
+     from L1+L2 draws two different shapes rather than the '?' fallback.
+
+What changed in v2.26 (test_v223.c, rewritten):
+  G  the notation box is a mode of Build a combo, not a page. Entering the builder starts on the tapping
+     side (mk_mode == MK_MODE_TAP). Walking to the Type row and pressing X opens the box; the text and the
+     picker are two rows reached with Up/Down. Typing "d/f+2,1+2" fills the same mk[] the tapping side
+     fills (two presses, with the same bits), and the panel draws the box on top of that same list.
+     Triangle deletes a character. While the text is half a press ("d/f+2,1+") the row turns red and the
+     step list keeps the last combo that parsed - a half-typed press must not blank the steps under it.
+     X on a good text closes the box and keeps the steps; Save from the builder then opens the one slot
+     page and the file decodes to exactly what ce_make_build makes from the same presses (24 frames).
+     Circle inside the box drops the box and the text but leaves the builder.
+  H  limits: 40 presses fit and 41 are refused; the text box stops at TKN_MAX_LEN (in box mode)
+  I  Combo tools is five rows again (Type a combo folded into Build a combo); row 1 opens the builder on
+     the tapping side, and the build screen still makes the same steps from the same presses
+  J  the picker stays inside its group when the group changes (row 1 of the box is still the Pick line)
+  K  the Combo tools notification names every row: Edit timing, Build a combo, Right stick L/R,
+     Right stick U/D, Back - and row 1 opens the builder
+  L  the pad shapes: every glyph draws something, the four face buttons are four different shapes, and
+     notation turns into shapes ("d/f+2,1+2" is 5 glyphs plus the ','). ce_step_glyphs draws a step from
+     its bits (direction first, then buttons, no names), and a diagonal is ONE glyph: this caught the
+     merge comparing a glyph byte against a signed char, which left both arrows plus the diagonal drawn.
+     The box's two rows are reached with Up/Down only (L1/R1 still own the group), typing works from the
+     text row, and the box shows the shapes of what was typed.
+
+Still covered from v2.23 (the parser itself did not change):
+  A  button numbering 1..8 -> Square, Triangle, Cross, Circle, L2, R2, L1, R1; 0 and 9 are not buttons
+  B  directions n f b u d and all eight spellings of each diagonal (d/f, df, f/d, fd, button-first)
+  C  '+' puts several buttons on one frame (1+2, 2+1, 1+2+3, b+1+2, 7+8)
+  D  ',' keeps the default gap, '~' is back to back; a walk step and a bare 'n' step
+  E  every refused input names itself: empty, bad character, opposite directions (d/u, f/b), direction
+     twice, missing '+' between buttons (12), 'n' mixed with a button, leading/doubled separator,
+     dangling '+'
+  E2 a trailing ',' or '~' is accepted and just ends the combo ('~' still sets that press's gap)
+  F  tkn_format -> tkn_parse -> same bits for every expressible press
+The notation parser, the slot format (MACRO_VER 1) and the file layout did not change in v2.26, so combos
+saved by any earlier version load unchanged.
+Not tested on the PS4: everything in this release.
