@@ -260,15 +260,21 @@ static int rm_health_choice(int dmg) {
     return best;
 }
 
-static const char *rm_health(void *ctx, int on, int dmg) {
+static const char *rm_health(void *ctx, int on, int dmg, int p) {
     (void)ctx;
     if (!g_menu_enabled) return "unsupported";
-    const int was = g_menu.health[g_menu.selected];
+    // `p` names the player, because the phone has no menu cursor. v2.28 used g_menu.selected here, so a
+    // phone write with the console's cursor on the slot, speed or overlay row indexed past health[2] and
+    // landed on ovl (the Menu struct's next member). 0 = no player given, which keeps the old "the row the
+    // player is looking at" meaning for a request that really does come from the console's own menu.
+    if (p < 0 || p > 2) return "args";
+    const int who = p ? p - 1 : (g_menu.selected <= ITEM_P2_HEALTH ? g_menu.selected : HEALTH_P1);
+    const int was = g_menu.health[who];
     // HEALTH_NORMAL is the game's own value. Using HEALTH_MIN here would mean "1-Hit", i.e. turning the
     // feature off would kill the player on the next hit.
-    g_menu.health[g_menu.selected] = on ? rm_health_choice(dmg) : HEALTH_NORMAL;
+    g_menu.health[who] = on ? rm_health_choice(dmg) : HEALTH_NORMAL;
     if (!health_apply()) {
-        g_menu.health[g_menu.selected] = was;
+        g_menu.health[who] = was;
         return "unsupported";
     }
     return 0;
@@ -290,7 +296,10 @@ static void rm_refresh(void *ctx) {
     // refuses one there, so claiming the slider works would show the user a control that always bounces
     // back to what it was. The mode is reported as the menu's own value word, never as a number.
     g_world.health_ok = g_menu_enabled && g_cave_installed && g_cave_kind == CAVE_KIND_DMG;
-    g_world.health_dmg = g_menu.health[g_menu.selected];
+    // Both players, by index, never through g_menu.selected: the cursor is on one of five rows and only
+    // the first two are health rows, so reading health[selected] ran past the array into ovl.
+    g_world.health_dmg = g_menu.health[HEALTH_P1];
+    g_world.health_dmg2 = g_menu.health[HEALTH_P2];
     g_world.cfg_dirty = g_cfg_dirty != 0;
     g_world.game = 1;                       // this plugin only attaches to Tekken
 }

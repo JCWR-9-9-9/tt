@@ -20,6 +20,13 @@
 enum { HEALTH_NORMAL, HEALTH_MAX, HEALTH_MIN, HEALTH_DMG80, HEALTH_DMG60, HEALTH_DMG50,
        HEALTH_DMG105, HEALTH_DMG110, HEALTH_DMG120, HEALTH_DMG150, HEALTH_DMG200, HEALTH_CHOICES };
 enum { ITEM_P1_HEALTH, ITEM_P2_HEALTH, ITEM_SLOT, ITEM_SPEED, ITEM_OVERLAY, ITEM_COUNT };
+// The two health rows are also the two players, and health[] is indexed by player. Named so code that
+// wants a player can say so instead of borrowing the cursor, which points at any of the five rows.
+enum { HEALTH_P1 = 0, HEALTH_P2 = 1 };
+// health[] has two entries and the menu has five rows: this is the assert that keeps a future row from
+// being inserted between the health rows and silently re-pointing every player lookup.
+_Static_assert(ITEM_P2_HEALTH == HEALTH_P2, "the health rows must be the first two menu rows");
+_Static_assert(ITEM_COUNT > ITEM_P2_HEALTH, "the menu has more rows than the health pairs");
 #define SLOT_COUNT 10
 // Game speed choices as exact fractions num/den of normal speed (index 0 = 100 %, the default).
 enum { SPEED_100, SPEED_75, SPEED_50, SPEED_33, SPEED_25, SPEED_CHOICES };

@@ -93,7 +93,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   system("rm -rf /tmp/tkcm_test; mkdir -p /tmp/tkcm_test");
   fake_len=CAVE_OFF+0x1000; fake_mem=calloc(1,fake_len); memcpy(fake_mem+SITE_OFF,SITE_ORIG,7);
   CHK(plugin_load(0,0)==0); CHK(g_menu_enabled);
-  CHK(g_pluginVersion==0x228);
+  CHK(g_pluginVersion==0x229);
 
   printf("A) button numbers follow the pad bits\n");
   CHK(tkn_btn_bit('1')==(int)MB_SQUARE && tkn_btn_bit('2')==(int)MB_TRIANGLE);

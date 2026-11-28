@@ -42,7 +42,8 @@ typedef struct {
   int recording, playing;
   const char *pin;            // the four characters the console shows; a request must quote them
   int health_ok;              // a percentage can be applied here (the DMG cave is up)
-  int health_dmg;             // the chosen mode, as the menu's own index
+  int health_dmg;             // the chosen mode for P1, as the menu's own index
+  int health_dmg2;            // the chosen mode for P2, as the menu's own index
   const char **health_names;  // the menu's mode list, index for index, so the reply can name it
   int health_count;
   int cfg_dirty;
@@ -62,7 +63,7 @@ typedef struct {
   const char *(*record)(void *ctx);
   const char *(*play)(void *ctx, int n);
   const char *(*stop)(void *ctx);
-  const char *(*health_set)(void *ctx, int on, int dmg);
+  const char *(*health_set)(void *ctx, int on, int dmg, int p);
   // Called after any action that can change state, so the answer reports what happened rather than what
   // was true when the request arrived. main.c re-reads the menu and the slot table here.
   void (*refresh)(void *ctx);
@@ -90,14 +91,21 @@ static inline int rj_fail(char *out, size_t outcap, const char *err) {
 // The health reply names the mode the way the menu does: "Damage 60%" is what the user picked, and a bare
 // 4 means nothing to the phone. health_names is the menu's list, index for index.
 static inline void rj_health_obj(RjBuf *b, RjWorld *w) {
-  char h[160];
-  const char *name = (w->health_names && w->health_dmg >= 0 && w->health_dmg < w->health_count)
-                     ? w->health_names[w->health_dmg] : "Normal";
+  char h[240];
   char esc[RJ_STR_MAX * 2];
+  const char *n1 = (w->health_names && w->health_dmg >= 0 && w->health_dmg < w->health_count)
+                   ? w->health_names[w->health_dmg] : "Normal";
+  const char *n2 = (w->health_names && w->health_dmg2 >= 0 && w->health_dmg2 < w->health_count)
+                   ? w->health_names[w->health_dmg2] : "Normal";
   esc[0] = 0;
-  rj_esc(esc, sizeof(esc), name);
-  snprintf(h, sizeof(h), "{\"ok\":%s,\"mode\":%d,\"name\":\"%s\"}",
-           w->health_ok ? "true" : "false", w->health_dmg, esc);
+  rj_esc(esc, sizeof(esc), n1);
+  char esc2[RJ_STR_MAX * 2];
+  esc2[0] = 0;
+  rj_esc(esc2, sizeof(esc2), n2);
+  // Both players are reported, so a phone that set P2 is not looking at P1's mode and concluding the
+  // write did nothing. "mode"/"name" stay as player 1's, which is what a phone that sends no "p" changes.
+  snprintf(h, sizeof(h), "{\"ok\":%s,\"mode\":%d,\"name\":\"%s\",\"p2\":{\"mode\":%d,\"name\":\"%s\"}}",
+           w->health_ok ? "true" : "false", w->health_dmg, esc, w->health_dmg2, esc2);
   rj_kv_raw(b, "health", h);
 }
 
@@ -290,10 +298,12 @@ static inline int rj_answer(RjWorld *w, const char *line, char *out, size_t outc
     rj_kv_raw(&b, "recording", "false");
     rj_kv_raw(&b, "playing", "false");
   } else if (!strcmp(cmd, "health")) {
-    int on = 0, dmg = 0;
+    int on = 0, dmg = 0, p = 0;
     if (!rj_int(&req, "on", &on)) { return rj_fail(out, outcap, "args"); }
     rj_int(&req, "dmg", &dmg);
-    const char *e = w->health_set ? w->health_set(w->ctx, on, dmg) : 0;
+    rj_int(&req, "p", &p);          // 1 or 2 = the player; absent = the row the console menu is on
+    if (p < 0 || p > 2) { return rj_fail(out, outcap, "args"); }
+    const char *e = w->health_set ? w->health_set(w->ctx, on, dmg, p) : 0;
     if (e && *e) { return rj_fail(out, outcap, e); }
     if (w->refresh) w->refresh(w->ctx);   // report the damage the cave now has, not the one it had
     rj_health_obj(&b, w);

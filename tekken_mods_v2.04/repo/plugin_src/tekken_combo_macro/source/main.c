@@ -99,7 +99,7 @@
 attr_public const char *g_pluginName = "tekken_combo_macro";
 attr_public const char *g_pluginDesc = "Combo macro, 10 slots (L3+R3 rec, R3 play, L3 mirror) + mod menu (L3 + OPTIONS) + timing edit / combo builder";
 attr_public const char *g_pluginAuth = "Tab; health cheat TLH";
-attr_public u32 g_pluginVersion = 0x00000228; // 2.28
+attr_public u32 g_pluginVersion = 0x00000229; // 2.29
 
 HOOK_INIT(scePadRead);
 HOOK_INIT(scePadReadState);
@@ -740,8 +740,12 @@ static int menu_filter(HandleState *h, int32_t handle, OrbisPadData *d) {
     int r = menu_step(&g_menu, &h->mpad, handle, real);
     if (g_menu.health_changed && g_cave_installed && g_cave_kind == CAVE_KIND_TLH) {
         // TLH fallback cave: step over the Damage choices (1-Hit -> Normal going right, Normal -> 1-Hit going left)
-        int *hv = &g_menu.health[g_menu.selected], was = g_menu.selected == 0 ? old0 : old1;
-        if (*hv > HEALTH_MIN) { *hv = was == HEALTH_MIN ? HEALTH_NORMAL : HEALTH_MIN; damage_unavailable_notice(); }
+        // Only the two health rows can set health_changed (menu_logic.h guards the arrow handler), but say
+        // so here too: &g_menu.health[selected] with the cursor on a later row forms an out-of-bounds pointer.
+        if (g_menu.selected <= ITEM_P2_HEALTH) {
+            int *hv = &g_menu.health[g_menu.selected], was = g_menu.selected == HEALTH_P1 ? old0 : old1;
+            if (*hv > HEALTH_MIN) { *hv = was == HEALTH_MIN ? HEALTH_NORMAL : HEALTH_MIN; damage_unavailable_notice(); }
+        }
     }
     if (g_menu.health_changed && !health_apply()) { g_menu.health[0] = old0; g_menu.health[1] = old1; }
     if (g_menu.slot_changed) { slot_load(g_menu.slot); g_cfg_dirty |= CFG_SLOT; }   // R3 / L3 now play this slot
@@ -1686,9 +1690,9 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
     char net_line[96];
     remote_notice(net_line, sizeof(net_line), g_remote_ok);
     if (g_menu_enabled)
-        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.28)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror%s", combo_line, net_line);
+        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.29)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror%s", combo_line, net_line);
     else
-        Notify(TEX_ICON_SYSTEM, "Combo Macro ON (v2.28)%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)%s", combo_line, net_line);
+        Notify(TEX_ICON_SYSTEM, "Combo Macro ON (v2.29)%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)%s", combo_line, net_line);
     return 0;
 }
 

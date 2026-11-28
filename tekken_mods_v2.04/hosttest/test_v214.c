@@ -90,8 +90,8 @@ static void cmp_blit(int layout,uint32_t fmt,uint32_t W,uint32_t Hh,uint32_t pit
 int main(){ setvbuf(stdout,0,_IONBF,0);
   system("rm -rf /tmp/tkcm_test; mkdir -p " DIR);
   fake_len=CAVE_OFF+0x1000; fake_mem=calloc(1,fake_len); memcpy(fake_mem+SITE_OFF,SITE_ORIG,7);
-  CHECK(plugin_load(0,0)==0); CHECK(g_menu_enabled); CHECK(g_pluginVersion==0x228);
-  CHECK(strstr(all_notify,"Tekken Combo + Mod Menu ON (v2.28)"));
+  CHECK(plugin_load(0,0)==0); CHECK(g_menu_enabled); CHECK(g_pluginVersion==0x229);
+  CHECK(strstr(all_notify,"Tekken Combo + Mod Menu ON (v2.29)"));
 
   const uint32_t RES[4][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160}};
   printf("F1) bottom placement: same size as v2.13, on the 8x8 grid, inside the screen, panel top below 60%%\n");

@@ -187,11 +187,21 @@ returns `err:"empty"` on an empty slot.
 The Damage % setting. `on:false` returns the game's own value.
 
 ```json
-{"cmd":"health","on":true,"dmg":30}
+{"cmd":"health","on":true,"dmg":30,"p":1}
 ```
 ```json
-{"ok":true,"health":{"ok":true,"mode":4,"name":"Damage 60%"}}
+{"ok":true,"health":{"ok":true,"mode":4,"name":"Damage 60%",
+                     "p2":{"mode":0,"name":"Normal"}}}
 ```
+
+`p` names the player: `1` or `2`. Send it. The phone has no menu cursor, so without `p` the
+plugin has nothing to tell it which player you mean and falls back to the row the console's
+menu happens to be on - which may be the slot, speed or overlay row, and is rarely the player
+you are looking at. Omitting `p` is supported only so a request from the console's own menu
+still does something sensible.
+
+Both players are reported, in `mode`/`name` for player 1 and `p2` for player 2, so a screen
+pointed at P2 can show P2's mode instead of P1's.
 
 `on:false` means the game's own value (`"Normal"`), never 1-Hit.
 

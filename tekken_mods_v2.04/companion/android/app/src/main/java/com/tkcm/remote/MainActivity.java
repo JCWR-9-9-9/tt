@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private Switch healthOn;
     private SeekBar healthDmg;
     private TextView healthLabel;
+    private Spinner healthWho;
     private Button connectBtn, recBtn, playBtn, stopBtn;
 
     @Override
@@ -150,6 +151,22 @@ public class MainActivity extends Activity {
         healthOn = new Switch(this);
         healthOn.setText("Apply a damage percentage");
         root.addView(healthOn);
+        // The plugin cannot tell which player a phone means from the console's menu cursor, so the phone
+        // says it. Without this the request lands on whichever row the console's menu happens to be on.
+        healthWho = new Spinner(this);
+        ArrayAdapter<String> who = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, new String[]{"Player 1", "Player 2"});
+        healthWho.setAdapter(who);
+        root.addView(healthWho);
+        healthWho.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> a, View v, int pos, long id) {
+                if (busy) return;
+                if (healthOn.isChecked()) pushHealth();
+            }
+
+            public void onNothingSelected(AdapterView<?> a) {
+            }
+        });
         healthLabel = text("Normal");
         healthLabel.setTextSize(13);
         root.addView(healthLabel);
@@ -382,10 +399,16 @@ public class MainActivity extends Activity {
         if (s.optBoolean("cfg_dirty")) sb.append("  |  unsaved changes");
         JSONObject h = s.optJSONObject("health");
         if (h != null) {
-            sb.append("\nhealth: ").append(h.optString("name", "?"));
+            // The reply carries both players; show the one this screen is pointed at, so a P2 write is not
+            // reported with P1's mode.
+            JSONObject hp = h.optJSONObject("p2");
+            boolean p2 = healthWho != null && healthWho.getSelectedItemPosition() == 1;
+            String shown = (p2 && hp != null) ? hp.optString("name", "?") : h.optString("name", "?");
+            int shownMode = (p2 && hp != null) ? hp.optInt("mode", 0) : h.optInt("mode", 0);
+            sb.append("\nhealth P").append(p2 ? 2 : 1).append(": ").append(shown);
             if (!h.optBoolean("ok", true)) sb.append("  (a percentage cannot be applied here)");
-            healthLabel.setText(h.optString("name", "Normal"));
-            healthOn.setChecked(h.optInt("mode", 0) != 0);
+            healthLabel.setText(shown);
+            healthOn.setChecked(shownMode != 0);
         }
         stateView.setText(sb.toString());
 
@@ -490,6 +513,7 @@ public class MainActivity extends Activity {
         JSONObject f = new JSONObject();
         try {
             f.put("on", healthOn.isChecked());
+            f.put("p", healthWho.getSelectedItemPosition() + 1);   // 1 or 2: the plugin has no cursor to read
             if (healthOn.isChecked()) f.put("dmg", healthDmg.getProgress());
         } catch (Exception ignored) {
         }

@@ -23,7 +23,7 @@ static int n_chk28;
 #define CHK(x) do { n_chk28++; if(!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); exit(1); } } while(0)
 
 // --- a fake world: two slots hold combos, the rest are empty -------------------------------
-typedef struct { int slot, speed, ovl, stk_x, stk_y, rec, play, health_ok, health_dmg, dirty; } Fake;
+typedef struct { int slot, speed, ovl, stk_x, stk_y, rec, play, health_ok, health_dmg, health_dmg2, health_p, dirty; } Fake;
 static int g_press_n = -1, g_press_cs0 = -1;
 static const char *g_fake_health_names[] = {"Normal", "Infinite", "1-Hit", "Damage 80%", "Damage 60%",
                                             "Damage 50%", "Damage 105%", "Damage 110%", "Damage 120%",
@@ -105,11 +105,14 @@ static const char *f_play(void *c, int n) {
   return 0;
 }
 static const char *f_stop(void *c) { Fake *f = (Fake *)c; f->rec = f->play = 0; return 0; }
-static const char *f_health(void *c, int on, int dmg) {
+static const char *f_health(void *c, int on, int dmg, int p) {
   Fake *f = (Fake *)c;
   if (!f->health_ok) return 0;
   if (on && (dmg < 1 || dmg > 100)) return "args";
-  f->health_dmg = on ? dmg : 0;
+  // the real handler routes by player, so the fake must too: a P2 request must not report P1's mode
+  if (p == 2) f->health_dmg2 = on ? dmg : 0;
+  else        f->health_dmg  = on ? dmg : 0;
+  f->health_p = p;                 // the dispatcher must pass the player through untouched
   return 0;
 }
 
@@ -148,7 +151,7 @@ static void sync_world(void) {
   g_w.slot = g_f.slot; g_w.speed = g_f.speed; g_w.ovl = g_f.ovl;
   g_w.stk_x = g_f.stk_x; g_w.stk_y = g_f.stk_y;
   g_w.recording = g_f.rec; g_w.playing = g_f.play;
-  g_w.health_ok = g_f.health_ok; g_w.health_dmg = g_f.health_dmg;
+  g_w.health_ok = g_f.health_ok; g_w.health_dmg = g_f.health_dmg; g_w.health_dmg2 = g_f.health_dmg2;
   g_w.health_names = g_fake_health_names; g_w.health_count = 11;
   g_w.cfg_dirty = g_f.dirty;
 }
@@ -286,7 +289,8 @@ int main(void) {
     CHK(has(r, "\"speed\":2"));
     CHK(has(r, "\"stk\":[3,7]"));
     CHK(has(r, "\"recording\":false"));
-    CHK(has(r, "\"health\":{\"ok\":true,\"mode\":0,\"name\":\"Normal\"}"));
+    CHK(has(r, "\"health\":{\"ok\":true,\"mode\":0,\"name\":\"Normal\""));
+    CHK(has(r, "\"p2\":{"));                // the reply names both players
     // the mask has no trailing comma with one entry
     g_slots[3].full = 0;
     r = ask("\"cmd\":\"state\"");
@@ -380,6 +384,20 @@ int main(void) {
     world_init();
     CHK(has(ask("\"cmd\":\"health\",\"on\":true,\"dmg\":30"), "\"health\":{\"ok\":true,\"mode\":30"));
     CHK(g_f.health_dmg == 30);
+    CHK(g_f.health_p == 0);                              // no "p": the dispatcher passes 0, not garbage
+    ask("\"cmd\":\"health\",\"on\":true,\"dmg\":30,\"p\":2");
+    CHK(g_f.health_p == 2);                              // and an explicit player arrives intact
+    // a P2 write must land on P2 and leave P1 alone, and the reply must name P2's mode - otherwise a
+    // phone pointed at P2 reads P1's unchanged mode and concludes the app does nothing
+    CHK(g_f.health_dmg2 == 30);
+    CHK(g_f.health_dmg == 30);                           // still the P1 value from the request above
+    {
+      const char *r2 = ask("\"cmd\":\"health\",\"on\":true,\"dmg\":50,\"p\":2");
+      CHK(has(r2, "\"mode\":30"));                       // P1 untouched by the P2 write
+      CHK(has(r2, "\"p2\":{\"mode\":50"));               // ...and P2's own mode is what came back
+      CHK(g_f.health_dmg == 30 && g_f.health_dmg2 == 50);
+    }
+    CHK(has(ask("\"cmd\":\"health\",\"on\":true,\"dmg\":30,\"p\":3"), "\"err\":\"args\""));
     // off is the game's own value, reported by name (the stub's fake table maps 0 to "Normal")
     CHK(has(ask("\"cmd\":\"health\",\"on\":false"), "\"mode\":0,\"name\":\"Normal\""));
     g_f.health_ok = 0;                                   // the GoldHEN "Health" cheat is on

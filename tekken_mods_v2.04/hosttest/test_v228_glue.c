@@ -60,7 +60,7 @@ int main(void) { setvbuf(stdout, 0, _IONBF, 0);
   CHK(g_menu_enabled);
 
   printf("A) the API table is filled at load and matches the menu it describes\n");
-  CHK(g_world.plugin_ver == 0x228);
+  CHK(g_world.plugin_ver == 0x229);   // the fixes below shipped as 2.29
   CHK(g_world.speed_count == SPEED_CHOICES);
   CHK(g_world.ovl_count == OVL_CHOICES);
   CHK(g_world.gap_def == (int)CE_GAP_CS_DEF);
@@ -168,7 +168,9 @@ int main(void) { setvbuf(stdout, 0, _IONBF, 0);
     CHK(has2(ask2("\"cmd\":\"settings\",\"slot\":7"), "\"changed\":\"slot\""));
     CHK(g_menu.slot == 6);
     CHK(g_cfg_dirty & CFG_SLOT);
-    // the phone's speed change is live but must never be written to a file
+    // The write itself is cfg_flush's job, driven by the pad loop (main.c: menu_filter flushes whenever a
+    // sample finds a dirty flag and the menu closed). A phone write only has to raise the flag; section S
+    // drives a pad frame and checks the file lands.
     g_cfg_dirty = 0;
     int before = g_menu.speed;
     CHK(has2(ask2("\"cmd\":\"settings\",\"speed\":4"), "\"changed\":\"speed\""));
@@ -249,7 +251,38 @@ int main(void) { setvbuf(stdout, 0, _IONBF, 0);
     CHK(g_menu.health[g_menu.selected] == HEALTH_NORMAL);
     // the report follows the cave, not the request
     ask2("\"cmd\":\"health\",\"on\":true,\"dmg\":60");
-    CHK(has2(ask2("\"cmd\":\"state\""), "\"health\":{\"ok\":true,\"mode\":4,\"name\":\"Damage 60%\"}"));
+    { const char *st = ask2("\"cmd\":\"state\"");
+      CHK(has2(st, "\"health\":{\"ok\":true,\"mode\":4,\"name\":\"Damage 60%\""));
+      CHK(has2(st, "\"p2\":{")); }   // both players are reported, so a P2 write is visible
+  }
+
+  printf("H2) a phone health write lands on a player, never on the menu cursor's row\n");
+  {
+    // The menu cursor is on some row of a five-row list (health P1, health P2, slot, speed, overlay).
+    // rm_health used g_menu.selected as the index into health[2], so with the cursor on any of the last
+    // three rows the write ran past the array into ovl (menu_logic.h: Menu layout). The phone has no
+    // cursor, so the write must not depend on one: it has to name the player it means.
+    for (int row = 0; row < ITEM_COUNT; row++) {
+      g_menu.selected = row;
+      g_menu.ovl = 3;                        // sentinel: a health write must not change the overlay choice
+      g_menu.health[HEALTH_P1] = HEALTH_DMG80;
+      g_menu.health[HEALTH_P2] = HEALTH_NORMAL;
+      // no "p": the request has no player, so the plugin falls back to the cursor - but only when the
+      // cursor is on a health row. On slot/speed/overlay it must clamp to P1 rather than index past health[2].
+      CHK(has2(ask2("\"cmd\":\"health\",\"on\":true,\"dmg\":60"), "\"ok\":true"));
+      int want_p1 = (row == ITEM_P2_HEALTH) ? HEALTH_DMG80 : HEALTH_DMG60;   // P1 untouched on the P2 row
+      int want_p2 = (row == ITEM_P2_HEALTH) ? HEALTH_DMG60 : HEALTH_NORMAL;   // P2 untouched elsewhere
+      CHK(g_menu.health[HEALTH_P1] == want_p1);
+      CHK(g_menu.health[HEALTH_P2] == want_p2);
+      CHK(g_menu.ovl == 3);                  // the cursor's row must not be used as an array index
+    }
+    // and the phone can still choose the player explicitly
+    g_menu.selected = ITEM_OVERLAY;          // a row that is not a health row at all
+    g_menu.health[HEALTH_P1] = HEALTH_DMG80; // a value p:2 must not overwrite
+    g_menu.health[HEALTH_P2] = HEALTH_NORMAL;
+    CHK(has2(ask2("\"cmd\":\"health\",\"on\":true,\"dmg\":60,\"p\":2"), "\"ok\":true"));
+    CHK(g_menu.health[HEALTH_P2] == HEALTH_DMG60);   // p:2 wrote player 2
+    CHK(g_menu.health[HEALTH_P1] == HEALTH_DMG80);   // ...and left player 1 where it was
   }
 
   printf("I) slots lists the real files, in the order the console shows\n");
@@ -335,6 +368,30 @@ int main(void) { setvbuf(stdout, 0, _IONBF, 0);
   {
     CHK(plugin_unload(0, 0) == 0);
     CHK(!g_remote_ok);
+  }
+
+  printf("M) a phone setting reaches the file through an ordinary pad frame\n");
+  {
+    // Section E stops at the dirty flag because the phone cannot flush the file itself: cfg_flush is the
+    // pad loop's job. This drives the real hook, so "the app changes nothing" cannot come back as a
+    // passing suite. Before the fix the pad path was the only writer and this still passed - the check
+    // is here to prove the phone's flag reaches disk at all, and to keep it that way.
+    system("rm -rf /tmp/tkcm_test/GoldHEN/combo_macro; mkdir -p /tmp/tkcm_test/GoldHEN/combo_macro");
+    CHK(plugin_load(0, 0) == 0);
+    g_cfg_dirty = 0;
+    g_menu.open = 0;
+    CHK(has2(ask2("\"cmd\":\"settings\",\"slot\":7"), "\"changed\":\"slot\""));
+    CHK(g_cfg_dirty & CFG_SLOT);
+    real_btn = 0x4000;                       // any real button, so the plugin claims this pad as P1
+    ts += 16667;
+    scePadReadState_hook(0, &(OrbisPadData){0});
+    CHK(!g_cfg_dirty);                       // the frame flushed it
+    FILE *fp = fopen("/tmp/tkcm_test/GoldHEN/combo_macro/combo_slot.cfg", "r");
+    CHK(fp != 0);
+    int v = -1;
+    if (fp) { CHK(fscanf(fp, "%d", &v) == 1); fclose(fp); }
+    CHK(v == 7);
+    real_btn = 0;
   }
 
   printf("ALL v2.28 GLUE TESTS PASSED (%d checks: API table, phone save == console save, refused saves,\n"

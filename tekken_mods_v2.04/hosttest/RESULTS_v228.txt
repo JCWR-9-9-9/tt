@@ -1,7 +1,7 @@
-TEKKEN MODS v2.08 (plugin v2.28, installer TABX00011 v02.09) - host test results
+TEKKEN MODS v2.08 (plugin v2.29, installer TABX00011 v02.09) - host test results
 Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
-  test_v228.c       ALL v2.28 REMOTE API TESTS PASSED (185 checks) - the JSON layer and the dispatcher
-  test_v228_glue.c  ALL v2.28 GLUE TESTS PASSED (259 checks) - the dispatcher against the real plugin
+  test_v228.c       ALL v2.28 REMOTE API TESTS PASSED (196 checks) - the JSON layer and the dispatcher
+  test_v228_glue.c  ALL v2.28 GLUE TESTS PASSED (290 checks) - the dispatcher against the real plugin
   test_v223.c       ALL v2.23 TESTS PASSED (612 checks) - merged builder, pad shapes, v2.27 cursor/buttons/glyphs
   test_v219.c       ALL v2.19 TESTS PASSED (2395 checks) - regression after the builder merge
   test_v218.c       ALL v2.18 TESTS PASSED - builder rows and the render check follow the glyph rows
@@ -15,6 +15,29 @@ Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with 
 
 ASan + UBSan (-fsanitize=address,undefined): test_v228, test_v228_glue clean (no runtime errors, no leaks reported).
 Plugin built clean with the OpenOrbis clang (llvm-18) toolchain: no warnings.
+
+What changed in v2.29 (the "the app changes nothing" report):
+  One real bug, and one hole in the tests that let the report stand.
+
+  1  Out-of-bounds write, and the wrong field. rm_health indexed Menu.health[2] with g_menu.selected - the
+     menu cursor. The cursor rests on one of five rows, so with it on the slot, speed or overlay row the
+     write ran past the array and landed on Menu.ovl: the phone's damage change silently altered the
+     overlay instead, and the damage never changed. rm_refresh read health[g_menu.selected] the same way.
+     The phone now names the player ("p":1|"p":2); the cursor is only a fallback for a request that
+     really does come from the console's menu.
+     UBSan on the pre-fix code: "index 2 out of bounds for type 'int [2]'" at three sites.
+  2  The reply named one player. rm_refresh reported only g_menu.health[selected]; it now carries both,
+     "mode"/"name" for P1 and "p2" for the second, so a screen pointed at P2 is not reading P1's mode.
+
+  Not a bug, checked and left alone: a phone settings write does reach the file. cfg_flush runs from the
+  pad loop (main.c: `if (!g_menu.open && g_cfg_dirty) cfg_flush()`), which every frame reaches, so the
+  flag the phone raises is on disk within a frame without the phone ever opening the menu. An earlier
+  draft of this fix added an immediate cfg_flush to the remote handler; a frame-level test showed the
+  write already happened, so it was reverted rather than left in as a cross-thread writer. Section M now
+  drives a real pad frame and asserts the file, so this path cannot silently rot.
+
+  Section E asserts the dirty flag, which is what the phone is responsible for; section M asserts the
+  file. The app sends "p" and shows the selected player's mode; PROTOCOL.md documents it.
 
 What changed in v2.28 (test_v228.c and test_v228_glue.c):
   A  The API table is filled at load and describes the menu it belongs to. Every speed and overlay label

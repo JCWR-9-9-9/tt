@@ -52,7 +52,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   CHK(g_slot_len[9]==150 && g_slot_presses[9]==12);
   for(int i=0;i<9;i++) CHK(g_slot_len[i]==0);
   CHK(g_slot_count==0 && g_menu.slot==0);   // slot 1 still selected and empty
-  CHK(strstr(all_notify,"Tekken Combo + Mod Menu ON (v2.28)"));
+  CHK(strstr(all_notify,"Tekken Combo + Mod Menu ON (v2.29)"));
 
   printf("F2) slot10.bin header: magic TKCM, version 1, count 150, step 16, presses 12\n");
   system("cp " SLOT10 " /tmp/tkcm_test/slot10_seed_v216.bin");
