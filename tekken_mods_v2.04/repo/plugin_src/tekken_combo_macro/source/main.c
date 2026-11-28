@@ -99,7 +99,7 @@
 attr_public const char *g_pluginName = "tekken_combo_macro";
 attr_public const char *g_pluginDesc = "Combo macro, 10 slots (L3+R3 rec, R3 play, L3 mirror) + mod menu (L3 + OPTIONS) + timing edit / combo builder";
 attr_public const char *g_pluginAuth = "Tab; health cheat TLH";
-attr_public u32 g_pluginVersion = 0x00000227; // 2.27
+attr_public u32 g_pluginVersion = 0x00000228; // 2.28
 
 HOOK_INIT(scePadRead);
 HOOK_INIT(scePadReadState);
@@ -559,6 +559,14 @@ static void play_stop(void) {
     g_owner = -1;
 }
 
+
+// v2.28: the companion API lives at the end of this file, after every function it calls. These three
+// declarations are all plugin_load and plugin_unload need from it.
+static int g_remote_ok;
+static int remote_boot(void);
+// Defined with the remote layer at the bottom of this file; the load notification needs the PIN to show it.
+static void remote_notice(char *buf, size_t cap, int up);
+static void remote_halt(void);
 
 // ============================ mod menu (CUSA06014 v05.10 only) ============================
 static int g_menu_enabled;          // title/version check passed at load
@@ -1664,18 +1672,30 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
 
     if (g_menu_enabled) { overlay_cfg_load(); overlay_start(); }
 
+    // v2.28: the companion API. It needs no game-specific state, so it starts even in the combo-only mode
+    // (a title whose menu is not enabled still records and plays). A failure here must not change what
+    // the plugin does: rm_start() only fills the request table, net_start() reports whether the thread
+    // came up, and neither is an error the pads can see.
+    g_remote_ok = remote_boot();
+
     char combo_line[64];
     if (g_slot_count) snprintf(combo_line, sizeof(combo_line), " (combo slot %d loaded: %u frames)", g_menu.slot + 1, g_slot_count);
     else snprintf(combo_line, sizeof(combo_line), " (combo slot %d)", g_menu.slot + 1);
+    // The PIN has to be readable or the owner cannot pair, and a phone that had to guess it would mean
+    // the check protects nothing. It is shown here and nowhere else.
+    char net_line[96];
+    remote_notice(net_line, sizeof(net_line), g_remote_ok);
     if (g_menu_enabled)
-        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.27)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror", combo_line);
+        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.28)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror%s", combo_line, net_line);
     else
-        Notify(TEX_ICON_SYSTEM, "Combo Macro ON%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)", combo_line);
+        Notify(TEX_ICON_SYSTEM, "Combo Macro ON (v2.28)%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)%s", combo_line, net_line);
     return 0;
 }
 
 s32 attr_public plugin_unload(s32 argc, const char *argv[]) {
     final_printf("[GoldHEN] <%s\\Ver.0x%08x> %s\n", g_pluginName, g_pluginVersion, __func__);
+    remote_halt();               // v2.28: close the listener before anything it can reach is freed
+    g_remote_ok = 0;
     cfg_flush();                 // v2.22: pending settings still reach their file if the menu never closed
     if (g_menu_enabled) {
         overlay_stop();
@@ -1700,3 +1720,29 @@ s32 attr_public plugin_unload(s32 argc, const char *argv[]) {
 
 s32 attr_module_hidden module_start(s64 argc, const void *args) { return 0; }
 s32 attr_module_hidden module_stop(s64 argc, const void *args) { return 0; }
+
+// v2.28: the companion API. Included last so it can call slot_write, record_start, health_apply and the
+// rest without a wall of forward declarations above.
+#include "remote_glue.h"
+#ifndef TK_HOST_TEST
+#include "remote_net.h"
+#endif
+
+static int remote_boot(void) {
+    rm_start();
+#ifdef TK_HOST_TEST
+    // The host build has no sockets, so the table is filled and the listener is reported as unavailable -
+    // which is the same path a console takes when NetCtl is not up.
+    return 0;
+#else
+    return net_start(&g_world);
+#endif
+}
+
+static void remote_notice(char *buf, size_t cap, int up) { rm_net_line(buf, cap, up); }
+
+static void remote_halt(void) {
+#ifndef TK_HOST_TEST
+    net_stop();
+#endif
+}

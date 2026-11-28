@@ -1,3 +1,33 @@
+TEKKEN MODS v2.08 - changelog (installer TABX00011 v02.09, plugin tekken_combo_macro v2.28)
+
+v2.08 / plugin v2.28
+- ADDED: a remote API, so a phone on the same Wi-Fi can drive the plugin. It is one JSON object per line
+  over TCP 9876, and it needs a four-character PIN that the console shows in its load notification, so
+  nothing on the network can move a combo without reading the screen. Commands: hello, state, slots, slot,
+  save, delete, settings, record, play, stop, health, ping. See companion/PROTOCOL.md.
+- The API is a second front end onto the same functions the pad calls, not a second implementation: a
+  combo saved from the phone goes through the same builder and the same slot writer, and the settings
+  land in the same config fields with the same dirty flags. Anything the console would refuse - a
+  malformed notation, a combo past the maker's limit, a save while the recorder owns the slot - is refused
+  over the wire too, with a reason.
+- Two forms of save. The short one is the notation the Type box uses. The exact one is a map per press
+  with its own gap and hold, because the notation can only name 0.20 s and back-to-back: a phone that
+  fetched a slot, changed one button and saved it back would otherwise retime every gap in the combo
+  without saying so.
+- The health reply names the mode ("Damage 60%") instead of numbering it, and reports separately whether
+  a percentage can be applied here, so a phone can show the slider or not.
+- FIXED: the PIN was checked by length only, so any four characters reached every slot, and it was a
+  constant that the owner was never shown. It is now compared byte for byte, drawn fresh from the clock on
+  every load, and printed in the load notification as "Phone: port 9876, PIN NNNN". A restarted console
+  hands out a new PIN.
+- FIXED: plugin_unload() could freeze the game for up to a minute. The network thread parked in accept()
+  for the full idle window while the unload path joined it; the listening socket now times out in 200 ms
+  and the loop watches the stop flag. A 32 KB network pool that net_start() had leaked on every reload is
+  now freed in net_stop().
+- FIXED: the plugin told the phone the installer was 02.10 while the PKG was built as 02.09.
+- FIXED: save now reports both counts, "steps" (frames on disk) and "presses" (how many presses), instead
+  of leaving the phone to guess which number it got.
+
 TEKKEN MODS v2.07 - changelog (installer TABX00011 v02.09, plugin tekken_combo_macro v2.27)
 
 v2.07 / plugin v2.27

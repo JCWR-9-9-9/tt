@@ -1,0 +1,63 @@
+TEKKEN MODS v2.08 (plugin v2.28, installer TABX00011 v02.09) - host test results
+Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
+  test_v228.c       ALL v2.28 REMOTE API TESTS PASSED (185 checks) - the JSON layer and the dispatcher
+  test_v228_glue.c  ALL v2.28 GLUE TESTS PASSED (259 checks) - the dispatcher against the real plugin
+  test_v223.c       ALL v2.23 TESTS PASSED (612 checks) - merged builder, pad shapes, v2.27 cursor/buttons/glyphs
+  test_v219.c       ALL v2.19 TESTS PASSED (2395 checks) - regression after the builder merge
+  test_v218.c       ALL v2.18 TESTS PASSED - builder rows and the render check follow the glyph rows
+  test_v217.c       ALL v2.17 TESTS PASSED - Save moved to input row 5
+  test_v213.c       ALL v2.13 TESTS PASSED (315 checks)
+  test_v214.c       ALL v2.14 TESTS PASSED (1438 checks, linked with bench_old.c)
+  test_v216.c       ALL v2.16 TESTS PASSED
+  test_v220.c       ALL v2.20 TESTS PASSED (278 checks)
+  test_v221.c       ALL v2.21 TESTS PASSED (350 checks)
+  test_v223.c / test_v219.c also pass before v2.28 (612 / 2395) with only the version strings bumped.
+
+ASan + UBSan (-fsanitize=address,undefined): test_v228, test_v228_glue clean (no runtime errors, no leaks reported).
+Plugin built clean with the OpenOrbis clang (llvm-18) toolchain: no warnings.
+
+What changed in v2.28 (test_v228.c and test_v228_glue.c):
+  A  The API table is filled at load and describes the menu it belongs to. Every speed and overlay label
+     the phone shows is the menu's own string, index for index, so a rate the plugin will not apply cannot
+     be displayed. The health mode list is read the same way.
+  B  The PIN is the only thing between a home network and the player's slots, so it is drawn fresh on
+     every load, is four digits, appears in the load notification the owner reads ("Phone: port 9876, PIN
+     1320"), and the previous load's PIN is refused once a new one is drawn. With no listener up the
+     notice says so instead of offering a PIN that goes nowhere.
+  C  A combo saved from the phone is the combo the console would save. The same notation through the API
+     and through the builder produces byte-identical step lists (buttons AND stick bytes), and the slot
+     reads back as the notation that was typed. A refused save leaves both the file and the slot table
+     untouched.
+  D  Nothing the console would refuse can be written from the phone: an over-long combo, a malformed
+     notation, an unknown button and an empty body each answer ok:false and write nothing.
+  E  Settings reach the fields the menu itself uses, and dirty the same flags. A speed change is live but
+     never marks a config file dirty, so the phone cannot make the plugin write cfg on every change.
+  F  play loads the slot the phone named, not the slot the menu had selected, and selects it the way the
+     menu does. record/play/stop keep the same mutual exclusion as the pad.
+  G  A save or delete is refused while the recorder owns the slot, and the slot's contents survive.
+  H  A phone percentage lands on a mode the damage cave can actually write. Below 100 % (less damage) and
+     above it (more damage) are both reachable, so 120 is Damage 120 %, not Damage 80 %. A tie between two
+     steps picks the smaller. Off means the game's own value, never 1-Hit. The reply names the mode
+     ("Damage 60%") and reports availability separately, so a phone shows a slider only when it works.
+  I  slots lists the real files in the console's order, and the mask of full slots matches.
+  J  An exact save keeps every gap and every hold. 0.50 s, 0.20 s and back-to-back stay 0.50 / 0.20 / 0;
+     writing a slot back unchanged does not change its frame count. This is why the protocol has a second
+     form: the notation can only name 0.20 s and back-to-back, so re-saving an unedited slot through it
+     would retime a 0.50 s gap silently.
+  K  Replies describe the state after the action, not the snapshot taken at load.
+  L  Unload closes the listener before anything it can reach is freed.
+
+Seven bugs this pass found and fixed, none of which a compile would have caught:
+  - The notation came back one token PER FRAME ("d/f+2,d/f+2,d/f+2,1,1,1,...") because the reader walked
+    steps instead of presses. It now goes through ce_parse, the same function the editor uses, so read and
+    write agree.
+  - health "off" wrote HEALTH_MIN, which is the 1-Hit mode - turning the feature off would have killed the
+    player on the next hit - and every percentage above 100 was folded back to Damage 80 %.
+  - health availability was reported from the TLH cave, which is the one that REFUSES a percentage.
+  - The PIN was checked by LENGTH only, so any four characters opened every slot, and no PIN was ever
+    shown to the owner to type. It is now compared byte for byte, drawn per load, and printed in the load
+    notification.
+  - plugin_unload() would freeze the game: net_stop() joins the server thread, but the thread was parked
+    in accept() for the full 60 s idle timeout. The listening socket now has a 200 ms timeout and the loop
+    checks the stop flag, so unload returns promptly.
+  - A 32 KB network pool was leaked on every reload, because net_pool was a local in net_start().

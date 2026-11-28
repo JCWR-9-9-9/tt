@@ -121,8 +121,8 @@ int main(void){
 
     CHK(plugin_load(0, 0) == 0);
     CHK(g_menu_enabled);
-    CHK(g_pluginVersion == 0x227);
-    CHK(strstr(all_notify, "Tekken Combo + Mod Menu ON (v2.27)"));
+    CHK(g_pluginVersion == 0x228);
+    CHK(strstr(all_notify, "Tekken Combo + Mod Menu ON (v2.28)"));
 
     host_pad1_api = P1;
     g_p1_next_us = 0;

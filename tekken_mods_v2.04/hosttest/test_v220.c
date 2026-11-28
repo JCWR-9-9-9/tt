@@ -75,8 +75,8 @@ static void play_out20(int32_t h, int max){
 int main(void){ setvbuf(stdout,0,_IONBF,0);
   system("rm -rf /tmp/tkcm_test; mkdir -p /tmp/tkcm_test");
   fake_len=CAVE_OFF+0x1000; fake_mem=calloc(1,fake_len); memcpy(fake_mem+SITE_OFF,SITE_ORIG,7);
-  CHK(plugin_load(0,0)==0); CHK(g_menu_enabled); CHK(g_pluginVersion==0x227);
-  CHK(strstr(all_notify,"Tekken Combo + Mod Menu ON (v2.27)"));
+  CHK(plugin_load(0,0)==0); CHK(g_menu_enabled); CHK(g_pluginVersion==0x228);
+  CHK(strstr(all_notify,"Tekken Combo + Mod Menu ON (v2.28)"));
 
   host_pad1_api = P1; force_refresh();
   make_combo20();
