@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  No INTERNET permission would be a silent failure on Android 6+: the socket call returns
+  EACCES and the app looks like it cannot find the console. usesCleartextTraffic is needed
+  too, because the plugin speaks plain TCP and Android 9+ blocks cleartext by default.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.tkcm.remote"
+    android:versionCode="228"
+    android:versionName="2.28">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:label="Tekken Mods"
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true"
+        android:allowBackup="true"
+        android:theme="@android:style/Theme.Material.Light">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="Tekken Mods"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -68,7 +68,7 @@ sentence) and may add `msg` (English, for a developer reading a log).
 No fields. Says what this build is, so the phone can gate features.
 
 ```json
-{"ok":true,"svc":"tkcm","plugin":"2.28","installer":"02.10","proto":1,"tid":"CUSA06014","game":true}
+{"ok":true,"svc":"tkcm","plugin":"2.28","installer":"02.09","proto":1,"tid":"CUSA06014","game":true}
 ```
 
 ### `state`
@@ -101,7 +101,8 @@ the phone can draw it without understanding the binary file format.
 ```
 
 `notation` is the presses joined with `,` and `+` inside a press — exactly what the
-builder's Type box accepts. `src` is `pad` (recorded) or `maker` (built by hand).
+builder's Type box accepts. `src` is `pad` (recorded) or `maker` (built by hand), and it is **absent on an empty
+slot** - read it as optional, not as always-present.
 
 ### `slot`
 `{"cmd":"slot","n":3}` returns the same entry, plus the timing, for an editor that
@@ -139,11 +140,15 @@ the length of a tapped press.
 {"cmd":"save","n":3,"presses":[{"b":"d/f+2","cs":20,"hold":3},{"b":"1","cs":50,"hold":3}]}
 ```
 
-Both answer:
+Both answer with two counts, which are different numbers:
 
 ```json
-{"ok":true,"n":3,"steps":2}
+{"ok":true,"n":3,"steps":51,"presses":5}
 ```
+
+`steps` is the frames the combo occupies on disk (a press is a tap plus its release, so
+there are more frames than presses); `presses` is how many presses the notation parsed
+to or the list carried.
 
 `{"cmd":"delete","n":3}` clears the slot's file. Both refuse while `recording` is true.
 

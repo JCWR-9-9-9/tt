@@ -1,0 +1,5 @@
+build/
+test/build/
+test/json.jar
+debug.keystore
+*.idsig
