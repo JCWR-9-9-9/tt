@@ -120,6 +120,17 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
   - Always regenerate the embedded header right after rebuilding the `.prx`, and verify the extracted `eboot.bin` contains the exact `.prx` bytes once.
 - **Fast host unit tests:** Keep platform-independent logic (state machines, INI/config parsers, macro engines, input logic) compilable on Linux (`#ifdef HOST_TEST`) and run with `-fsanitize=address,undefined` before cross-compiling for PS4.
 
+### Combo Notation Screen (v2.23, verified in host tests only)
+- **Why the pad dictates the design:** a PS4 game menu has no keyboard, so a "type the combo" screen must expose characters through the pad. Rotating character groups (letters/punctuation, buttons 1-8, space and `~`) with Up/Down for group and Left/Right for character keeps every input reachable with four keys, and Square/Triangle add/delete so a typo costs one press.
+- **Keep the parser pure C and header-only** (`tk_notation.h`, no PS4 includes) so it compiles both in the plugin and in a plain Linux host test. It must not depend on constants that live in other project headers: spell out masks locally (`0x7FFFFFFFu`) instead of reaching for `CE_BTN_MASK`.
+- **Include ordering inside a shared header matters.** If `menu_logic.h` needs the parser, the parser's dependencies (button masks, `MkPress`) must be declared *above* the `#include` in that same header. Symptom of getting it wrong: `unknown type name 'MkPress'` plus a cascade of "conflicting types for tkn_parse" from the implicit declarations.
+- **A shared limit defined in two headers is a redefinition error.** Own `TKN_MAX_LEN` in exactly one place (the parser) and let the menu include it.
+- **Watch mask completeness when round-tripping bits to text.** A `TKN_BTN_MASK` that stopped at `0x0FC00` silently dropped L2 (**`0x0100`**) and R2 (**`0x0200`**) — the formatter printed `7+?`. Always assert `format -> parse -> same bits` for every expressible button, not just the common four.
+- **Trailing separators:** decide and test the intent. `1,` and `1~` are accepted (the combo just ends, and `~` still sets that press's gap); a *leading* or *doubled* separator is refused.
+- **Reuse the existing step builder.** Building steps from notation must call the same `ce_make_build()` used by the manual build screen, then compare outputs byte-for-byte in a test. That single assertion proves the new input path cannot drift from the old one or from the on-disk slot format.
+- **Routing saves through an existing page needs a provenance flag.** When the notation screen reuses the build screen's save-slot page, an `mk_from_note` flag is what tells the save page to (a) emit the notation save action instead of the builder one and (b) return to the notation page on Back/O instead of the builder page. Without it, X saves the composer's stale steps and Back strands the user on the wrong screen.
+- **Adding a row to a menu shifts every index below it.** When a new tool row is inserted, update host tests that navigate by counting Down presses, and prefer asserting on `TOOLS_ROWS - 1` or named row constants over magic row numbers.
+
 ---
 
 ## 4. Building Android Companion & Utility Apps (`.apk`)
