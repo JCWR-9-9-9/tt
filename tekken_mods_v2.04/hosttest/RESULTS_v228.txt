@@ -1,4 +1,4 @@
-TEKKEN MODS v2.08 (plugin v2.29, installer TABX00011 v02.09) - host test results
+TEKKEN MODS v2.08 (plugin v2.29, installer TABX00011 v02.10) - host test results
 Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with cc (gcc 12) -DTK_HOST_TEST, run from hosttest/.
   test_v228.c       ALL v2.28 REMOTE API TESTS PASSED (196 checks) - the JSON layer and the dispatcher
   test_v228_glue.c  ALL v2.28 GLUE TESTS PASSED (290 checks) - the dispatcher against the real plugin
@@ -15,6 +15,10 @@ Build: OpenOrbis clang (llvm-18) for the plugin and installer; host suites with 
 
 ASan + UBSan (-fsanitize=address,undefined): test_v228, test_v228_glue clean (no runtime errors, no leaks reported).
 Plugin built clean with the OpenOrbis clang (llvm-18) toolchain: no warnings.
+Installer PKG (TABX00011, APP_VER 02.10) rebuilt from that PRX: pkg_validate 28/28 [OK], zero failures.
+  prx_blob.h was regenerated first, and the claim is checked, not assumed: pkg_extract gives an eboot.bin
+  that contains the v2.29 PRX byte-exact and does not contain the v2.28 one (find(old) == -1), with
+  "v2.29" present and "v2.28" absent in the strings.
 
 What changed in v2.29 (the "the app changes nothing" report):
   One real bug, and one hole in the tests that let the report stand.
