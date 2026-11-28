@@ -87,9 +87,15 @@ static const uint32_t CE_DIR_MASK[CE_DIR_OPTS] = {
     0x0000u, 0x0010u, 0x0030u, 0x0020u, 0x0060u, 0x0040u, 0x00C0u, 0x0080u, 0x0090u};
 static const char *CE_DIR_NAME[CE_DIR_OPTS] = {
     "none", "Up", "Up+Right", "Right", "Down+Right", "Down", "Down+Left", "Left", "Up+Left"};
-#define CE_BTN_OPTS    7u
-static const uint32_t CE_BTN_BITS[CE_BTN_OPTS] = {0x0000u, 0x4000u, 0x2000u, 0x8000u, 0x1000u, 0x0400u, 0x0800u};
-static const char *CE_BTN_NAME[CE_BTN_OPTS] = {"none", "X", "Circle", "Square", "Triangle", "L1", "R1"};
+// v2.27: L2/R2 are in the list. They were not in v2.18..v2.26, so a press the notation box could express
+// ("7", "8") could not be built by tapping, and a step could hold only one button: "1+2", "d/f+2+3" and the
+// L2/R2 presses a real combo needs all had to go through the text box. Square now toggles the highlighted
+// button into the step, so a step can carry any set of them.
+#define CE_BTN_OPTS    9u
+static const uint32_t CE_BTN_BITS[CE_BTN_OPTS] = {
+    0x0000u, 0x4000u, 0x2000u, 0x8000u, 0x1000u, 0x0400u, 0x0800u, 0x0100u, 0x0200u};
+static const char *CE_BTN_NAME[CE_BTN_OPTS] = {
+    "none", "X", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2"};
 
 // v2.23 notation screen: the pad is the only input, so characters are picked from short rotating groups
 // (Left/Right picks a character in the group, L1/R1 switches group). Space is the last character of each group.
@@ -125,6 +131,7 @@ typedef struct {
   int act, act_arg;       // request for main.c this sample (ACT_*), argument (gap frames or slot)
   MkPress mk[CE_MAKE_MAX];// maker: steps entered so far
   int mk_n, mk_dir, mk_btn, mk_gap, mk_slot, mk_armed, mk_top;   // v2.18: mk_gap = gap for the next step (cs), mk_top = first visible step
+  uint32_t mk_btn_extra;  // v2.27: buttons added to the next step with Square (the Button row holds one)
   uint32_t full_mask;     // bit i = slot i+1 holds a combo (set by main.c before each sample)
   int stk_x, stk_y;       // v2.19: slot (0..9) played by Right stick Left (mirror: Right) / Down (mirror: Up)
   int stk_changed;        // v2.19: a stick slot was changed on this sample (main.c saves it)
@@ -195,6 +202,31 @@ static inline void mk_scroll(Menu *m) {
   if (m->mk_top < 0) m->mk_top = 0;
 }
 
+// v2.27: sub is a row index, but the number of rows moves under it - typing "d/f+2,1+2" grows the list
+// from 0 to 2 steps on one press of Square, and deleting shrinks it. An index left outside the rows that
+// exist points at an input row, where Triangle does nothing, so the delete key looks dead.
+static inline void mk_clamp(Menu *m) {
+  const int last = m->mk_n + (int)CE_MAKE_INPUTS - 1;
+  if (m->sub > last) m->sub = last;
+  if (m->sub < 0) m->sub = 0;
+}
+
+// v2.27: which buttons the next step will carry. Square on the Button row starts a set; once the set has
+// anything in it, it is the answer, so L1+Square gives "5+1" and Square alone still gives the row's button.
+static inline uint32_t mk_btn_bits(const Menu *m) {
+  return m->mk_btn_extra ? m->mk_btn_extra : CE_BTN_BITS[m->mk_btn];
+}
+
+// v2.27: leaving the box puts the cursor back on the combo, not on the input row it sat on when the box
+// opened. Closing with 12 steps typed used to leave the highlight on "Gap after it".
+static inline void mk_close_box(Menu *m) {
+  m->mk_mode = MK_MODE_TAP;
+  m->mk_top = 0;
+  m->mk_note_row = 0;
+  m->sub = m->mk_n > 0 ? m->mk_n - 1 : (int)MK_IN_TYPE;   // the last step, or the Type row when empty
+  mk_clamp(m);
+}
+
 #include "tk_notation.h"    // v2.23: notation parser/format (pure C); needs MB_* and MkPress above it
 
 // v2.26: the typed text is the steps. Parsing into m->mk[] on every edit means the list below the box is the
@@ -229,7 +261,7 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
     if (dir && m->sub == 3) { m->stk_y = (m->stk_y + SLOT_COUNT + dir) % SLOT_COUNT; m->stk_changed = 1; }
     if (edge & MB_CROSS) {
       if (m->sub == 0) { m->page = PG_EDIT; m->sub = 0; m->act = ACT_EDIT_OPEN; }
-      else if (m->sub == 1) { m->page = PG_MAKE; m->sub = 0; m->mk_n = 0; m->mk_dir = 0; m->mk_btn = 0; m->mk_gap = CE_GAP_CS_DEF; m->mk_top = 0; m->mk_mode = MK_MODE_TAP; note_init(m); }
+      else if (m->sub == 1) { m->page = PG_MAKE; m->sub = 0; m->mk_n = 0; m->mk_dir = 0; m->mk_btn = 0; m->mk_gap = CE_GAP_CS_DEF; m->mk_top = 0; m->mk_mode = MK_MODE_TAP; m->mk_btn_extra = 0; note_init(m); }
       else if (m->sub == TOOLS_ROWS - 1) { m->page = PG_MAIN; m->sub = 0; }
     }
     if (edge & MB_CIRCLE) { m->page = PG_MAIN; m->sub = 0; }
@@ -274,17 +306,19 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
                 m->nt_buf[m->nt_len] = 0;
             }
             note_sync(m, &msg);
+            mk_clamp(m);
         }
         if (edge & MB_TRIANGLE) {
             if (m->nt_len > 0) { m->nt_len--; m->nt_buf[m->nt_len] = 0; }
             note_sync(m, &msg);
+            mk_clamp(m);
         }
         if (edge & MB_CROSS) {                                  // X here means "take the text": close the box
             if (note_sync(m, &msg) <= 0) { m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_NOTATION; }
-            else { m->mk_mode = MK_MODE_TAP; m->mk_top = 0; }
+            else mk_close_box(m);
         }
         if (edge & MB_CIRCLE) {                                 // O drops just the box, not the builder
-            m->mk_mode = MK_MODE_TAP; m->nt_len = 0; m->nt_buf[0] = 0;
+            m->nt_len = 0; m->nt_buf[0] = 0; mk_close_box(m);
         }
         mk_scroll(m);
         break;
@@ -303,19 +337,23 @@ static inline int menu_page_step(Menu *m, uint32_t edge) {
         if (in == MK_IN_DIR && dir) m->mk_dir = (m->mk_dir + (int)CE_DIR_OPTS + dir) % (int)CE_DIR_OPTS;
         if (in == MK_IN_BTN && dir) m->mk_btn = (m->mk_btn + (int)CE_BTN_OPTS + dir) % (int)CE_BTN_OPTS;
         if (in == MK_IN_GAP && gcs) m->mk_gap = mk_cs_move(m->mk_gap, gcs);
+        if (in == MK_IN_BTN && (edge & MB_SQUARE))          // v2.27: toggle this button into the step
+            if (CE_BTN_BITS[m->mk_btn]) m->mk_btn_extra ^= CE_BTN_BITS[m->mk_btn];
         if (edge & MB_CROSS) {
             if (in == MK_IN_TYPE) {                             // open the notation box
                 m->mk_mode = MK_MODE_TYPE; m->mk_note_row = 0;
                 if (!m->nt_len) note_init(m);
             } else if (in <= MK_IN_ADD) {                       // add the step
-                const uint32_t bits = CE_DIR_MASK[m->mk_dir] | CE_BTN_BITS[m->mk_btn];
+                const uint32_t bits = CE_DIR_MASK[m->mk_dir] | mk_btn_bits(m);
                 if (!bits) { m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_EMPTY; }
                 else if (n >= (int)CE_MAKE_MAX) { m->act = ACT_MAKE_NOTE; m->act_arg = MK_NOTE_FULL; }
                 else {
                     m->mk[n].buttons = bits;
                     m->mk[n].cs = (uint32_t)m->mk_gap;
                     m->mk_n = n + 1;
+                    m->mk_btn_extra = 0;                        // consumed by this step
                     m->sub = m->sub + 1;
+                    mk_clamp(m);
                 }
             } else if (n > 0) {                                 // Save: pick a slot
                 m->page = PG_MAKE_SLOT; m->sub = 0; m->mk_slot = m->slot; m->mk_armed = 0;

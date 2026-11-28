@@ -79,7 +79,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   for(int d=0; d<(int)CE_DIR_OPTS; d++) for(int b=0; b<(int)CE_BTN_OPTS; b++){
     if(!d && !b) continue;
     ce_step_name(nm,sizeof nm,CE_DIR_MASK[d]|CE_BTN_BITS[b]); CHK(nm[0] && ascii_only(nm)); CHK(!strstr(nm,"?")); }
-  CHK(!strcmp(CE_DIR_NAME[2],"Up+Right") && !strcmp(CE_BTN_NAME[3],"Square") && CE_DIR_OPTS==9 && CE_BTN_OPTS==7);
+  CHK(!strcmp(CE_DIR_NAME[2],"Up+Right") && !strcmp(CE_BTN_NAME[3],"Square") && CE_DIR_OPTS==9 && CE_BTN_OPTS==9);
 
   printf("B2) a step with a direction and a button: buttons = direction bits OR button bit; decodes back (all 62 combinations)\n");
   for(int d=0; d<(int)CE_DIR_OPTS; d++) for(int b=0; b<(int)CE_BTN_OPTS; b++){

@@ -76,7 +76,7 @@ int main(void){ setvbuf(stdout,0,_IONBF,0);
   system("rm -rf /tmp/tkcm_test; mkdir -p /tmp/tkcm_test");
   fake_len=CAVE_OFF+0x1000; fake_mem=calloc(1,fake_len); memcpy(fake_mem+SITE_OFF,SITE_ORIG,7);
   CHK(plugin_load(0,0)==0); CHK(g_menu_enabled);
-  CHK(g_pluginVersion==0x226);   // v2.26 folded the notation box into the builder
+  CHK(g_pluginVersion==0x227);   // v2.26 folded the notation box into the builder
 
   printf("G1) gap 0.00: encodes as back to back, decodes back, other gaps unchanged\n");
   CHK(ce_cs_frames(0)==0 && ce_cs_frames(7)==4 && ce_cs_frames(20)==12 && ce_cs_frames(500)==300);

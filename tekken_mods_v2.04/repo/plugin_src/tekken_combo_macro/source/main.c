@@ -99,7 +99,7 @@
 attr_public const char *g_pluginName = "tekken_combo_macro";
 attr_public const char *g_pluginDesc = "Combo macro, 10 slots (L3+R3 rec, R3 play, L3 mirror) + mod menu (L3 + OPTIONS) + timing edit / combo builder";
 attr_public const char *g_pluginAuth = "Tab; health cheat TLH";
-attr_public u32 g_pluginVersion = 0x00000226; // 2.26
+attr_public u32 g_pluginVersion = 0x00000227; // 2.27
 
 HOOK_INIT(scePadRead);
 HOOK_INIT(scePadReadState);
@@ -681,7 +681,7 @@ static void menu_announce(void) {
                 snprintf(text, sizeof(text), "Build a combo > typing %d/%d\nSquare add | Triangle delete | L1/R1 group | Left/Right pick | X done | O drop",
                          g_menu.nt_len, (int)TKN_MAX_LEN);
             else
-                snprintf(text, sizeof(text), "Build a combo: %d step%s\nUp/Down move | Left/Right change | X add | Triangle delete | O cancel (nothing saved)",
+                snprintf(text, sizeof(text), "Build a combo: %d step%s\nUp/Down move | Left/Right change | Square +button | X add | Triangle delete | O cancel (nothing saved)",
                          g_menu.mk_n, g_menu.mk_n == 1 ? "" : "s");
         }
         else
@@ -1044,7 +1044,7 @@ static void menu_view_page(OvMenuView *v) {
         const uint32_t gcs = (uint32_t)g_menu.mk_gap;
         static char dsh[24], bsh[24];
         ce_step_glyphs(dsh, sizeof(dsh), CE_DIR_MASK[g_menu.mk_dir]);
-        ce_step_glyphs(bsh, sizeof(bsh), CE_BTN_BITS[g_menu.mk_btn]);
+        ce_step_glyphs(bsh, sizeof(bsh), mk_btn_bits(&g_menu));
         v->label[in + MK_IN_DIR] = "Direction"; v->value[in + MK_IN_DIR] = dsh;
         v->label[in + MK_IN_BTN] = "Button";    v->value[in + MK_IN_BTN] = bsh;
         v->label[in + MK_IN_GAP] = "Gap after it"; snprintf(vb[2], sizeof(vb[2]), "%u.%02us", gcs / 100, gcs % 100); v->value[in + MK_IN_GAP] = vb[2];
@@ -1052,7 +1052,7 @@ static void menu_view_page(OvMenuView *v) {
         v->label[in + MK_IN_TYPE] = "Type a combo"; v->value[in + MK_IN_TYPE] = typing ? "typing..." : "X to type";
         v->label[in + MK_IN_SAVE] = "Save";     v->value[in + MK_IN_SAVE] = n ? "X, choose a slot" : "add a step first";
         v->footer = typing ? "SQ ADD  TRI DEL  L1/R1 GROUP  L/R PICK  X DONE  O DROP"
-                           : "X ADD  L/R CHANGE  TRI DELETE  O CANCEL";
+                           : "X ADD  L/R CHANGE  SQ +BTN  TRI DELETE  O CANCEL";
     } else {   // PG_MAKE_SLOT
         const int full = (g_menu.full_mask >> g_menu.mk_slot) & 1u;
         snprintf(title, sizeof(title), "SAVE COMBO TO A SLOT");
@@ -1668,7 +1668,7 @@ s32 attr_public plugin_load(s32 argc, const char *argv[]) {
     if (g_slot_count) snprintf(combo_line, sizeof(combo_line), " (combo slot %d loaded: %u frames)", g_menu.slot + 1, g_slot_count);
     else snprintf(combo_line, sizeof(combo_line), " (combo slot %d)", g_menu.slot + 1);
     if (g_menu_enabled)
-        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.26)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror", combo_line);
+        Notify(TEX_ICON_SYSTEM, "Tekken Combo + Mod Menu ON (v2.27)%s\nMenu: L3 + OPTIONS\nL3+R3 rec | R3 play | L3 mirror", combo_line);
     else
         Notify(TEX_ICON_SYSTEM, "Combo Macro ON%s\nL3+R3 rec | R3 play | L3 mirror\n(mod menu needs CUSA06014 v05.10)", combo_line);
     return 0;
